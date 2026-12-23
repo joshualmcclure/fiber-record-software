@@ -532,6 +532,72 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 }
 
 .card h3 { margin: 0 0 6px; font-size: 15px; }
+.card.clickable { cursor: pointer; }
+.card.selected, .location-detail-card { border-color: var(--cyan); }
+.location-detail-card { margin-bottom: 12px; }
+
+.inventory-badge {
+  display: inline-flex;
+  margin: 6px 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #173445;
+  color: #d7f6f2;
+  font-size: 12px;
+}
+
+.location-detail {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.inventory-section {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: #0c1a24;
+}
+
+.inventory-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.inventory-head h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.inventory-list {
+  display: grid;
+  gap: 8px;
+}
+
+.inventory-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.inventory-row span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.inventory-row .btn {
+  justify-self: start;
+  margin-top: 4px;
+}
 .muted { color: var(--muted); }
 .error { color: #ffb4b4; }
 .ok { color: #8ef0c8; }

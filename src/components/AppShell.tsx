@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
 import { FiberForm, LocationForm, PanelForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
 import { api, downloadUrl } from "@/lib/client";
@@ -416,6 +417,18 @@ export function AppShell() {
     setSelectedPoleId(null);
     setFilters((current) => ({ ...current, locationId: String(id) }));
     setDrawerOpen(true);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`location-card-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
+
+  function openPanelMatrix(panel: PatchPanel) {
+    setPanelLocationId(String(panel.location_id));
+    setPanelRack(panel.rack);
+    setPanelPanel(panel.panel);
+    setSelectedPort(null);
+    setSelectedFiberId(null);
+    setTab("panel");
   }
 
   function selectPole(id: number) {
@@ -766,44 +779,29 @@ export function AppShell() {
                   <div className="muted">
                     {sheaths.filter((sheath) => sheath.from_location_id === selectedLocation.id || sheath.to_location_id === selectedLocation.id).length} routes start or end here
                   </div>
-                  <div className="host-splitters">
-                    <div className="muted">PON splitters in this {selectedLocation.site_type.toLowerCase()}</div>
-                    {splitters.filter((splitter) => splitter.host_location_id === selectedLocation.id).length === 0 && (
-                      <div className="muted">No PON splitters placed here yet.</div>
+                  <div className="muted">
+                    {locationInventoryLabel(
+                      panelsAtLocation(patchPanels, selectedLocation.id).length,
+                      splittersAtLocation(splitters, selectedLocation.id).length,
                     )}
-                    {splitters.filter((splitter) => splitter.host_location_id === selectedLocation.id).map((splitter) => (
-                      <div key={splitter.id} className="splitter-row">
-                        <strong>{splitter.splitter_id}</strong> · {splitter.size}
-                        <div className="muted">
-                          {splitter.rack || splitter.panel || splitter.slot
-                            ? `Rack ${splitter.rack || "—"} · Panel ${splitter.panel || "—"} · Slot ${splitter.slot || "—"}`
-                            : "No rack / panel / slot"}
-                          {splitter.feeder_cable_id ? ` · Feeder ${splitter.feeder_cable_id} F${splitter.feeder_fiber_number ?? "—"}` : ""}
-                        </div>
-                        <div className="row-actions">
-                          <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
-                          <button
-                            className="btn danger"
-                            onClick={async () => {
-                              askConfirm(
-                                `Delete PON splitter ${splitter.splitter_id}?`,
-                                "This removes the PON splitter from its host site.",
-                                "Delete PON splitter",
-                                async () => {
-                                  await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
-                                  await reload();
-                                  setNoticeKind("ok");
-                                  setNotice(`Deleted PON splitter ${splitter.splitter_id}.`);
-                                },
-                              );
-                            }}
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      </div>
-                    ))}
                   </div>
+                  <LocationDetail
+                    location={selectedLocation}
+                    panels={patchPanels}
+                    splitters={splitters}
+                    fibers={fibers}
+                    onOpenPanel={openPanelMatrix}
+                    onAddPanel={() => setPanelForm({
+                      location_id: selectedLocation.id,
+                      port_count: 24,
+                      connector_type: "LC/UPC",
+                    })}
+                    onAddSplitter={() => setSplitterForm({
+                      host_location_id: selectedLocation.id,
+                      size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
+                    })}
+                    onEditSplitter={(splitter) => setSplitterForm(splitter)}
+                  />
                   <div className="row-actions">
                     <button className="btn" onClick={() => setLocationForm(selectedLocation)}>Edit</button>
                     <button className="btn" onClick={() => setSplitterForm({ host_location_id: selectedLocation.id, size: "1x8" })}>Add PON splitter</button>
@@ -1324,21 +1322,48 @@ export function AppShell() {
           <h2 style={{ marginTop: 24 }}>Splice cases, cabinets, and sites</h2>
           <div className="cards">
             {visibleLocations.map((location) => (
-              <div className="card" key={location.id}>
+              <div
+                className={`card clickable ${selectedLocationId === location.id ? "selected" : ""}`}
+                id={`location-card-${location.id}`}
+                key={location.id}
+                onClick={() => selectLocation(location.id)}
+              >
                 <h3>{location.asset_id || location.name}</h3>
                 <div className="muted">{location.site_type} · {location.name}</div>
                 {location.mount_type && <div className="muted">Mount: {location.mount_type}</div>}
                 {location.pole_number && <div className="muted">Pole {location.pole_number}</div>}
                 {location.capacity != null && <div className="muted">Capacity: {location.capacity} ports / fibers</div>}
                 {location.splitter_slots != null && <div className="muted">PON splitter slots: {location.splitter_slots}</div>}
-                {splitters.filter((splitter) => splitter.host_location_id === location.id).length > 0 && (
-                  <div className="muted">
-                    PON splitters: {splitters.filter((splitter) => splitter.host_location_id === location.id).map((splitter) => `${splitter.splitter_id} ${splitter.size}`).join(", ")}
-                  </div>
-                )}
+                <div className="inventory-badge">
+                  {locationInventoryLabel(
+                    panelsAtLocation(patchPanels, location.id).length,
+                    splittersAtLocation(splitters, location.id).length,
+                  )}
+                </div>
                 <p>{location.address}</p>
                 <div className="muted">{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</div>
-                <div className="row-actions">
+                {selectedLocationId === location.id && (
+                  <div onClick={(event) => event.stopPropagation()}>
+                    <LocationDetail
+                      location={location}
+                      panels={patchPanels}
+                      splitters={splitters}
+                      fibers={fibers}
+                      onOpenPanel={openPanelMatrix}
+                      onAddPanel={() => setPanelForm({
+                        location_id: location.id,
+                        port_count: 24,
+                        connector_type: "LC/UPC",
+                      })}
+                      onAddSplitter={() => setSplitterForm({
+                        host_location_id: location.id,
+                        size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
+                      })}
+                      onEditSplitter={(splitter) => setSplitterForm(splitter)}
+                    />
+                  </div>
+                )}
+                <div className="row-actions" onClick={(event) => event.stopPropagation()}>
                   <button className="btn" onClick={() => { selectLocation(location.id); setTab("map"); }}>Map</button>
                   <button className="btn" onClick={() => setLocationForm(location)}>Edit</button>
                   <button className="btn" onClick={() => setSplitterForm({ host_location_id: location.id, size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8" })}>Add PON splitter</button>
