@@ -18,26 +18,49 @@ export function splittersAtLocation(splitters: Splitter[], locationId: number): 
     .sort((a, b) => a.splitter_id.localeCompare(b.splitter_id));
 }
 
-export function panelOccupancy(panel: PatchPanel, fibers: FiberView[]): number {
+function fiberOnPanel(fiber: FiberView, panel: PatchPanel): string | null {
+  if (
+    fiber.origin_location_id === panel.location_id &&
+    fiber.origin_rack === panel.rack &&
+    fiber.origin_panel === panel.panel
+  ) {
+    return padPort(fiber.origin_patch);
+  }
+  if (
+    fiber.term_location_id === panel.location_id &&
+    fiber.term_rack === panel.rack &&
+    fiber.term_panel === panel.panel &&
+    fiber.term_patch
+  ) {
+    return padPort(fiber.term_patch);
+  }
+  return null;
+}
+
+export function panelPorts(panel: PatchPanel, fibers: FiberView[]): { pos: string; occupied: boolean }[] {
   const occupied = new Set<string>();
   for (const fiber of fibers) {
-    if (
-      fiber.origin_location_id === panel.location_id &&
-      fiber.origin_rack === panel.rack &&
-      fiber.origin_panel === panel.panel
-    ) {
-      occupied.add(padPort(fiber.origin_patch));
-    }
-    if (
-      fiber.term_location_id === panel.location_id &&
-      fiber.term_rack === panel.rack &&
-      fiber.term_panel === panel.panel &&
-      fiber.term_patch
-    ) {
-      occupied.add(padPort(fiber.term_patch));
-    }
+    const pos = fiberOnPanel(fiber, panel);
+    if (pos) occupied.add(pos);
   }
-  return occupied.size;
+  return Array.from({ length: panel.port_count }, (_, index) => {
+    const pos = String(index + 1).padStart(2, "0");
+    return { pos, occupied: occupied.has(pos) || occupied.has(String(index + 1)) };
+  });
+}
+
+export function panelOccupancy(panel: PatchPanel, fibers: FiberView[]): number {
+  return panelPorts(panel, fibers).filter((port) => port.occupied).length;
+}
+
+export function panelsByRack(panels: PatchPanel[], locationId: number): { rack: string; panels: PatchPanel[] }[] {
+  const groups = new Map<string, PatchPanel[]>();
+  for (const panel of panelsAtLocation(panels, locationId)) {
+    const list = groups.get(panel.rack) ?? [];
+    list.push(panel);
+    groups.set(panel.rack, list);
+  }
+  return [...groups.entries()].map(([rack, rackPanels]) => ({ rack, panels: rackPanels }));
 }
 
 export function locationInventoryLabel(panelCount: number, splitterCount: number): string {
@@ -65,7 +88,7 @@ export function LocationDetail({
   onAddSplitter: () => void;
   onEditSplitter: (splitter: Splitter) => void;
 }) {
-  const sitePanels = panelsAtLocation(panels, location.id);
+  const racks = panelsByRack(panels, location.id);
   const siteSplitters = splittersAtLocation(splitters, location.id);
 
   return (
@@ -75,25 +98,38 @@ export function LocationDetail({
           <h4>Patch panels</h4>
           <button className="btn primary" type="button" onClick={onAddPanel}>+ Add Panel</button>
         </div>
-        {sitePanels.length === 0 ? (
+        {racks.length === 0 ? (
           <p className="muted">No panels yet</p>
         ) : (
-          <div className="inventory-list">
-            {sitePanels.map((panel) => {
-              const occupied = panelOccupancy(panel, fibers);
-              return (
-                <button
-                  key={panel.id}
-                  type="button"
-                  className="inventory-row"
-                  onClick={() => onOpenPanel(panel)}
-                >
-                  <strong>Rack {panel.rack} · Panel {panel.panel}</strong>
-                  <span>{occupied}/{panel.port_count} ports occupied</span>
-                  <span>{panel.connector_type || "LC/UPC"}</span>
-                </button>
-              );
-            })}
+          <div className="rack-layout">
+            {racks.map((group) => (
+              <section key={group.rack} className="rack-block">
+                <h5>Rack {group.rack}</h5>
+                <div className="panel-face-grid">
+                  {group.panels.map((panel) => {
+                    const ports = panelPorts(panel, fibers);
+                    const occupied = ports.filter((port) => port.occupied).length;
+                    return (
+                      <button
+                        key={panel.id}
+                        type="button"
+                        className="panel-face"
+                        onClick={() => onOpenPanel(panel)}
+                      >
+                        <strong>Panel {panel.panel}</strong>
+                        <span>{occupied}/{panel.port_count} ports occupied</span>
+                        <span>{panel.connector_type || "LC/UPC"}</span>
+                        <span className="mini-ports" aria-hidden="true">
+                          {ports.map((port) => (
+                            <span key={port.pos} className={`mini-port ${port.occupied ? "occupied" : ""}`} />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         )}
       </section>
@@ -106,11 +142,12 @@ export function LocationDetail({
         {siteSplitters.length === 0 ? (
           <p className="muted">No PON splitters yet</p>
         ) : (
-          <div className="inventory-list">
+          <div className="splitter-layout">
             {siteSplitters.map((splitter) => (
-              <div key={splitter.id} className="inventory-row static">
-                <strong>{splitter.splitter_id}{splitter.name ? ` · ${splitter.name}` : ""}</strong>
-                <span>{splitter.size}</span>
+              <div key={splitter.id} className="splitter-face">
+                <strong>{splitter.splitter_id}</strong>
+                <span>{splitter.name || "Unnamed PON splitter"}</span>
+                <span className="splitter-ratio">{splitter.size}</span>
                 <span>
                   {splitter.rack || splitter.panel || splitter.slot
                     ? `Rack ${splitter.rack || "—"} · Panel ${splitter.panel || "—"} · Slot ${splitter.slot || "—"}`

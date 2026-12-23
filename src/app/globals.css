@@ -598,6 +598,103 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
   justify-self: start;
   margin-top: 4px;
 }
+
+.location-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  overflow: auto;
+  background:
+    radial-gradient(900px 280px at 10% -10%, rgba(61, 214, 198, 0.08), transparent 50%),
+    var(--bg);
+  padding: 16px;
+}
+
+.location-screen-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin: -16px -16px 14px;
+  padding: 16px;
+  background: #071018;
+  border-bottom: 1px solid var(--line);
+}
+
+.location-screen-bar h2 {
+  margin: 0 0 4px;
+  font-size: 22px;
+}
+
+.location-screen-bar p { margin: 0 0 4px; }
+
+.rack-layout,
+.splitter-layout,
+.panel-face-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.rack-layout {
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+}
+
+.splitter-layout {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.rack-block h5 {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.panel-face,
+.splitter-face {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+
+.panel-face span,
+.splitter-face span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.splitter-ratio {
+  color: var(--gold) !important;
+  font-family: var(--font-mono), monospace;
+  font-size: 18px !important;
+}
+
+.mini-ports {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.mini-port {
+  height: 8px;
+  border-radius: 2px;
+  background: #243848;
+}
+
+.mini-port.occupied { background: var(--cyan); }
+
+.splitter-face .btn { justify-self: start; margin-top: 4px; }
 .muted { color: var(--muted); }
 .error { color: #ffb4b4; }
 .ok { color: #8ef0c8; }
@@ -658,6 +755,9 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 @media (max-width: 640px) {
   .form-grid, .coord-grid, .filter-grid { grid-template-columns: 1fr; }
   .modal-backdrop { padding: 8px; align-items: stretch; }
+  .location-screen { padding: 12px; }
+  .location-screen-bar { margin: -12px -12px 12px; padding: 12px; }
+  .rack-layout, .splitter-layout { grid-template-columns: 1fr; }
   .modal {
     width: 100%;
     max-height: calc(100dvh - 16px);

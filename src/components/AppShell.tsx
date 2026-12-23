@@ -156,6 +156,7 @@ export function AppShell() {
   const [selectedPort, setSelectedPort] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState("");
   const [plantSection, setPlantSection] = useState<"records" | "panels">("records");
+  const [locationScreenOpen, setLocationScreenOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"ok" | "error">("ok");
   const [confirmAction, setConfirmAction] = useState<{
@@ -417,9 +418,11 @@ export function AppShell() {
     setSelectedPoleId(null);
     setFilters((current) => ({ ...current, locationId: String(id) }));
     setDrawerOpen(true);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`location-card-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
+  }
+
+  function openLocationScreen(id: number) {
+    selectLocation(id);
+    setLocationScreenOpen(true);
   }
 
   function openPanelMatrix(panel: PatchPanel) {
@@ -428,6 +431,7 @@ export function AppShell() {
     setPanelPanel(panel.panel);
     setSelectedPort(null);
     setSelectedFiberId(null);
+    setLocationScreenOpen(false);
     setTab("panel");
   }
 
@@ -544,7 +548,7 @@ export function AppShell() {
               selectedFiber={selectedFiber}
               draftRoute={draftRoute}
               editRoute={editRoute}
-              onSelectLocation={selectLocation}
+              onSelectLocation={openLocationScreen}
               onSelectPole={selectPole}
               onSelectSheath={selectSheath}
               onPlace={(lat, lng) => {
@@ -839,7 +843,7 @@ export function AppShell() {
                   <h3>{splitter.splitter_id}</h3>
                   <div className="muted">{splitter.size} · {splitter.host_location_name}</div>
                   <div className="row-actions">
-                    <button className="btn" onClick={() => selectLocation(splitter.host_location_id)}>Open host</button>
+                    <button className="btn" onClick={() => openLocationScreen(splitter.host_location_id)}>Open host</button>
                     <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
                   </div>
                 </div>
@@ -1326,7 +1330,7 @@ export function AppShell() {
                 className={`card clickable ${selectedLocationId === location.id ? "selected" : ""}`}
                 id={`location-card-${location.id}`}
                 key={location.id}
-                onClick={() => selectLocation(location.id)}
+                onClick={() => openLocationScreen(location.id)}
               >
                 <h3>{location.asset_id || location.name}</h3>
                 <div className="muted">{location.site_type} · {location.name}</div>
@@ -1342,27 +1346,6 @@ export function AppShell() {
                 </div>
                 <p>{location.address}</p>
                 <div className="muted">{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</div>
-                {selectedLocationId === location.id && (
-                  <div onClick={(event) => event.stopPropagation()}>
-                    <LocationDetail
-                      location={location}
-                      panels={patchPanels}
-                      splitters={splitters}
-                      fibers={fibers}
-                      onOpenPanel={openPanelMatrix}
-                      onAddPanel={() => setPanelForm({
-                        location_id: location.id,
-                        port_count: 24,
-                        connector_type: "LC/UPC",
-                      })}
-                      onAddSplitter={() => setSplitterForm({
-                        host_location_id: location.id,
-                        size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
-                      })}
-                      onEditSplitter={(splitter) => setSplitterForm(splitter)}
-                    />
-                  </div>
-                )}
                 <div className="row-actions" onClick={(event) => event.stopPropagation()}>
                   <button className="btn" onClick={() => { selectLocation(location.id); setTab("map"); }}>Map</button>
                   <button className="btn" onClick={() => setLocationForm(location)}>Edit</button>
@@ -1543,6 +1526,41 @@ export function AppShell() {
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
         />
+      )}
+      {locationScreenOpen && selectedLocation && (
+        <div className="location-screen" role="dialog" aria-modal="true" aria-labelledby="location-screen-title">
+          <div className="location-screen-bar">
+            <div>
+              <h2 id="location-screen-title">{selectedLocation.asset_id || selectedLocation.name}</h2>
+              <p className="muted">{selectedLocation.site_type} · {selectedLocation.name}</p>
+              <p className="muted">{selectedLocation.address}</p>
+              <div className="inventory-badge">
+                {locationInventoryLabel(
+                  panelsAtLocation(patchPanels, selectedLocation.id).length,
+                  splittersAtLocation(splitters, selectedLocation.id).length,
+                )}
+              </div>
+            </div>
+            <button className="btn" type="button" onClick={() => setLocationScreenOpen(false)}>Close</button>
+          </div>
+          <LocationDetail
+            location={selectedLocation}
+            panels={patchPanels}
+            splitters={splitters}
+            fibers={fibers}
+            onOpenPanel={openPanelMatrix}
+            onAddPanel={() => setPanelForm({
+              location_id: selectedLocation.id,
+              port_count: 24,
+              connector_type: "LC/UPC",
+            })}
+            onAddSplitter={() => setSplitterForm({
+              host_location_id: selectedLocation.id,
+              size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
+            })}
+            onEditSplitter={(splitter) => setSplitterForm(splitter)}
+          />
+        </div>
       )}
       {confirmAction && (
         <div className="modal-backdrop">
