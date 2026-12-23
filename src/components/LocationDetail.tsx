@@ -1,0 +1,169 @@
+"use client";
+
+import type { FiberView, Location, PatchPanel, Splitter } from "@/lib/types";
+
+function padPort(value: string): string {
+  return /^\d+$/.test(value) ? value.padStart(2, "0") : value;
+}
+
+export function panelsAtLocation(panels: PatchPanel[], locationId: number): PatchPanel[] {
+  return panels
+    .filter((panel) => panel.location_id === locationId)
+    .sort((a, b) => a.rack.localeCompare(b.rack) || a.panel.localeCompare(b.panel));
+}
+
+export function splittersAtLocation(splitters: Splitter[], locationId: number): Splitter[] {
+  return splitters
+    .filter((splitter) => splitter.host_location_id === locationId)
+    .sort((a, b) => a.splitter_id.localeCompare(b.splitter_id));
+}
+
+function fiberOnPanel(fiber: FiberView, panel: PatchPanel): string | null {
+  if (
+    fiber.origin_location_id === panel.location_id &&
+    fiber.origin_rack === panel.rack &&
+    fiber.origin_panel === panel.panel
+  ) {
+    return padPort(fiber.origin_patch);
+  }
+  if (
+    fiber.term_location_id === panel.location_id &&
+    fiber.term_rack === panel.rack &&
+    fiber.term_panel === panel.panel &&
+    fiber.term_patch
+  ) {
+    return padPort(fiber.term_patch);
+  }
+  return null;
+}
+
+export function panelPorts(panel: PatchPanel, fibers: FiberView[]): { pos: string; occupied: boolean }[] {
+  const occupied = new Set<string>();
+  for (const fiber of fibers) {
+    const pos = fiberOnPanel(fiber, panel);
+    if (pos) occupied.add(pos);
+  }
+  return Array.from({ length: panel.port_count }, (_, index) => {
+    const pos = String(index + 1).padStart(2, "0");
+    return { pos, occupied: occupied.has(pos) || occupied.has(String(index + 1)) };
+  });
+}
+
+export function panelOccupancy(panel: PatchPanel, fibers: FiberView[]): number {
+  return panelPorts(panel, fibers).filter((port) => port.occupied).length;
+}
+
+export function panelsByRack(panels: PatchPanel[], locationId: number): { rack: string; panels: PatchPanel[] }[] {
+  const groups = new Map<string, PatchPanel[]>();
+  for (const panel of panelsAtLocation(panels, locationId)) {
+    const list = groups.get(panel.rack) ?? [];
+    list.push(panel);
+    groups.set(panel.rack, list);
+  }
+  return [...groups.entries()].map(([rack, rackPanels]) => ({ rack, panels: rackPanels }));
+}
+
+export function locationInventoryLabel(panelCount: number, splitterCount: number): string {
+  const panels = `${panelCount} panel${panelCount === 1 ? "" : "s"}`;
+  const splitters = `${splitterCount} PON splitter${splitterCount === 1 ? "" : "s"}`;
+  return `${panels} · ${splitters}`;
+}
+
+export function LocationDetail({
+  location,
+  panels,
+  splitters,
+  fibers,
+  onOpenPanel,
+  onAddPanel,
+  onAddSplitter,
+  onEditSplitter,
+}: {
+  location: Location;
+  panels: PatchPanel[];
+  splitters: Splitter[];
+  fibers: FiberView[];
+  onOpenPanel: (panel: PatchPanel) => void;
+  onAddPanel: () => void;
+  onAddSplitter: () => void;
+  onEditSplitter: (splitter: Splitter) => void;
+}) {
+  const racks = panelsByRack(panels, location.id);
+  const siteSplitters = splittersAtLocation(splitters, location.id);
+
+  return (
+    <div className="location-detail">
+      <section className="inventory-section">
+        <div className="inventory-head">
+          <h4>Patch panels</h4>
+          <button className="btn primary" type="button" onClick={onAddPanel}>+ Add Panel</button>
+        </div>
+        {racks.length === 0 ? (
+          <p className="muted">No panels yet</p>
+        ) : (
+          <div className="rack-layout">
+            {racks.map((group) => (
+              <section key={group.rack} className="rack-block">
+                <h5>Rack {group.rack}</h5>
+                <div className="panel-face-grid">
+                  {group.panels.map((panel) => {
+                    const ports = panelPorts(panel, fibers);
+                    const occupied = ports.filter((port) => port.occupied).length;
+                    return (
+                      <button
+                        key={panel.id}
+                        type="button"
+                        className="panel-face"
+                        onClick={() => onOpenPanel(panel)}
+                      >
+                        <strong>Panel {panel.panel}</strong>
+                        <span>{occupied}/{panel.port_count} ports occupied</span>
+                        <span>{panel.connector_type || "LC/UPC"}</span>
+                        <span className="mini-ports" aria-hidden="true">
+                          {ports.map((port) => (
+                            <span key={port.pos} className={`mini-port ${port.occupied ? "occupied" : ""}`} />
+                          ))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="inventory-section">
+        <div className="inventory-head">
+          <h4>PON splitters</h4>
+          <button className="btn primary" type="button" onClick={onAddSplitter}>+ Add PON Splitter</button>
+        </div>
+        {siteSplitters.length === 0 ? (
+          <p className="muted">No PON splitters yet</p>
+        ) : (
+          <div className="splitter-layout">
+            {siteSplitters.map((splitter) => (
+              <div key={splitter.id} className="splitter-face">
+                <strong>{splitter.splitter_id}</strong>
+                <span>{splitter.name || "Unnamed PON splitter"}</span>
+                <span className="splitter-ratio">{splitter.size}</span>
+                <span>
+                  {splitter.rack || splitter.panel || splitter.slot
+                    ? `Rack ${splitter.rack || "—"} · Panel ${splitter.panel || "—"} · Slot ${splitter.slot || "—"}`
+                    : "No rack / panel / slot"}
+                </span>
+                <span>
+                  {splitter.feeder_cable_id
+                    ? `Feeder ${splitter.feeder_cable_id} fiber ${splitter.feeder_fiber_number ?? "—"}`
+                    : "No feeder sheath"}
+                </span>
+                <button className="btn" type="button" onClick={() => onEditSplitter(splitter)}>Edit</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
