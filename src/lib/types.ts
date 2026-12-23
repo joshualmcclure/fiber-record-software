@@ -32,13 +32,30 @@ export const SPLITTER_SIZES = [
 ] as const;
 
 export const FIBER_TYPES = ["SMF OS2", "MMF OM3", "MMF OM4"] as const;
-export const CONNECTOR_TYPES = ["LC", "SC", "ST", "MPO"] as const;
+export const CONNECTOR_GROUPS = [
+  { label: "LC", options: ["LC/UPC", "LC/APC", "LC Duplex"] },
+  { label: "SC", options: ["SC/UPC", "SC/APC", "SC Duplex"] },
+  { label: "ST", options: ["ST/UPC", "ST/APC"] },
+  { label: "FC", options: ["FC/UPC", "FC/APC"] },
+  { label: "MPO / MTP", options: ["MPO-12", "MPO-24", "MTP-12", "MTP-24"] },
+  { label: "E2000", options: ["E2000/UPC", "E2000/APC"] },
+  { label: "Compact and specialty", options: ["MU", "MTRJ", "SMA", "DIN", "ESCON", "FDDI", "CS", "SN", "MDC"] },
+  { label: "OSP and splice", options: ["OptiTap", "DLX / H-Connector", "Bare Fiber / Splice-Only"] },
+  { label: "Legacy", options: ["LC", "SC", "ST", "MPO"] },
+] as const;
+export const CONNECTOR_TYPES: string[] = CONNECTOR_GROUPS.flatMap((group) => [...group.options]);
+export const DEFAULT_CONNECTOR = "LC/UPC";
+export const CUSTOM_CONNECTOR = "Custom...";
 export const FIBER_STATUSES = ["Active", "Spare", "Reserved", "Fault"] as const;
 export const SHEATH_STATUSES = ["Active", "Spare", "Reserved", "Fault", "Planned"] as const;
 
 export type SiteType = (typeof SITE_TYPES)[number];
 export type FiberType = (typeof FIBER_TYPES)[number];
-export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
+export type ConnectorType = string;
+
+export function isPresetConnector(value: string): boolean {
+  return CONNECTOR_TYPES.includes(value);
+}
 export type FiberStatus = (typeof FIBER_STATUSES)[number];
 export type SheathStatus = (typeof SHEATH_STATUSES)[number];
 
@@ -135,6 +152,7 @@ export type PatchPanel = {
   rack: string;
   panel: string;
   port_count: number;
+  connector_type: string;
   notes: string;
   is_sample: boolean;
   created_at: string;

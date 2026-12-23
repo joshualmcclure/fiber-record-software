@@ -961,12 +961,13 @@ export function AppShell() {
                 rack: panelRack,
                 panel: panelPanel,
                 port_count: selectedPanel?.port_count ?? 24,
+                connector_type: selectedPanel?.connector_type ?? "LC/UPC",
               })}
             >
               Add patch panel
             </button>
             {selectedPanel && (
-              <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel size</button>
+              <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
             )}
           </div>
           <div className="filter-grid">
@@ -985,7 +986,16 @@ export function AppShell() {
             <label className="field">Panel
               <select value={panelPanel} onChange={(e) => { setPanelPanel(e.target.value); setSelectedPort(null); setSelectedFiberId(null); }}>
                 <option value="">Select panel</option>
-                {panels.map((panel) => <option key={panel}>{panel}</option>)}
+                {panels.map((panel) => {
+                  const configured = patchPanels.find(
+                    (item) => item.location_id === Number(panelLocationId) && item.rack === panelRack && item.panel === panel,
+                  );
+                  return (
+                    <option key={panel} value={panel}>
+                      {configured?.connector_type ? `${panel} · ${configured.connector_type}` : panel}
+                    </option>
+                  );
+                })}
               </select>
             </label>
           </div>
@@ -994,6 +1004,7 @@ export function AppShell() {
             {panelLocationId && panelRack && panelPanel && (
               <span>
                 Panel size: {selectedPanel ? `${selectedPanel.port_count} ports` : "not configured, showing 24 ports"}
+                {selectedPanel?.connector_type ? ` · Connector: ${selectedPanel.connector_type}` : ""}
               </span>
             )}
           </div>
@@ -1044,6 +1055,7 @@ export function AppShell() {
                           origin_panel: panelPanel,
                           origin_patch: port.pos,
                           status: "Spare",
+                          connector_type: selectedPanel?.connector_type || "LC/UPC",
                         });
                       }
                     }}

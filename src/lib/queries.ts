@@ -446,6 +446,7 @@ function mapPanel(row: PatchPanel): PatchPanel {
     ...row,
     location_id: Number(row.location_id),
     port_count: Number(row.port_count),
+    connector_type: row.connector_type || "LC/UPC",
   };
 }
 
@@ -463,6 +464,7 @@ export type PanelInput = {
   rack: string;
   panel: string;
   port_count: number;
+  connector_type: string;
   notes: string;
 };
 
@@ -491,12 +493,12 @@ export async function getPanel(id: number): Promise<PatchPanel | null> {
 
 export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
   const rows = await sql<{ id: number }>(
-    `insert into patch_panels (location_id, rack, panel, port_count, notes)
-     values ($1, $2, $3, $4, $5)
+    `insert into patch_panels (location_id, rack, panel, port_count, connector_type, notes)
+     values ($1, $2, $3, $4, $5, $6)
      on conflict (location_id, rack, panel)
-     do update set port_count = excluded.port_count, notes = excluded.notes, updated_at = now()
+     do update set port_count = excluded.port_count, connector_type = excluded.connector_type, notes = excluded.notes, updated_at = now()
      returning id`,
-    [input.location_id, input.rack, input.panel, input.port_count, input.notes],
+    [input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
   );
   const saved = await getPanel(Number(rows[0].id));
   if (!saved) throw new Error("Patch panel was not saved");
@@ -506,9 +508,9 @@ export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
 export async function updatePanel(id: number, input: PanelInput): Promise<PatchPanel | null> {
   const rows = await sql<{ id: number }>(
     `update patch_panels
-     set location_id = $2, rack = $3, panel = $4, port_count = $5, notes = $6, updated_at = now()
+     set location_id = $2, rack = $3, panel = $4, port_count = $5, connector_type = $6, notes = $7, updated_at = now()
      where id = $1 returning id`,
-    [id, input.location_id, input.rack, input.panel, input.port_count, input.notes],
+    [id, input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
   );
   if (!rows[0]) return null;
   return getPanel(id);
@@ -638,9 +640,11 @@ export async function reseedSampleData(): Promise<void> {
   const seed = await readFile("migrations/002_seed.sql", "utf8");
   const osp = await readFile("migrations/003_osp.sql", "utf8");
   const sizes = await readFile("migrations/004_sizes_splitters.sql", "utf8");
+  const connectors = await readFile("migrations/005_panel_connector.sql", "utf8");
   await execSql(seed);
   await execSql(osp);
   await execSql(sizes);
+  await execSql(connectors);
 }
 
 export async function findLocationByName(name: string): Promise<Location | null> {

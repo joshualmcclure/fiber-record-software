@@ -55,7 +55,7 @@ export async function POST(request: Request) {
       circuit_id: cell("circuit_id"),
       customer_id: cell("customer_id"),
       fiber_type: cell("fiber_type") || "SMF OS2",
-      connector_type: cell("connector_type") || "LC",
+      connector_type: cell("connector_type") || "LC/UPC",
       status: cell("status") || "Spare",
       notes: cell("notes"),
       origin_location_id: origin.id,

@@ -8,7 +8,9 @@ import {
   CABINET_MOUNTS,
   CABINET_SIZES,
   CABLE_SIZES,
-  CONNECTOR_TYPES,
+  CONNECTOR_GROUPS,
+  CUSTOM_CONNECTOR,
+  DEFAULT_CONNECTOR,
   FIBER_STATUSES,
   FIBER_TYPES,
   PANEL_SIZES,
@@ -16,6 +18,7 @@ import {
   SITE_TYPES,
   SPLICE_MOUNTS,
   SPLITTER_SIZES,
+  isPresetConnector,
   type FiberView,
   type LatLng,
   type Location,
@@ -631,6 +634,57 @@ export function SheathForm({
   );
 }
 
+function ConnectorPicker({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const preset = isPresetConnector(value);
+  const [custom, setCustom] = useState(!preset && value !== "");
+  const [customValue, setCustomValue] = useState(preset ? "" : value);
+
+  return (
+    <label className="field" style={{ gridColumn: "1 / -1" }}>
+      Connector type
+      <select
+        value={custom ? CUSTOM_CONNECTOR : value || DEFAULT_CONNECTOR}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === CUSTOM_CONNECTOR) {
+            setCustom(true);
+            onChange(customValue);
+            return;
+          }
+          setCustom(false);
+          onChange(next);
+        }}
+      >
+        {CONNECTOR_GROUPS.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((option) => (
+              <option key={option} value={option}>{option}</option>
+            ))}
+          </optgroup>
+        ))}
+        <option value={CUSTOM_CONNECTOR}>{CUSTOM_CONNECTOR}</option>
+      </select>
+      {custom && (
+        <input
+          value={customValue}
+          onChange={(event) => {
+            setCustomValue(event.target.value);
+            onChange(event.target.value);
+          }}
+          placeholder="Custom connector type"
+          required
+        />
+      )}
+    </label>
+  );
+}
+
 export function PanelForm({
   initial,
   locations,
@@ -647,6 +701,7 @@ export function PanelForm({
     rack: initial?.rack ?? "",
     panel: initial?.panel ?? "",
     port_count: String(initial?.port_count ?? 24),
+    connector_type: initial?.connector_type ?? DEFAULT_CONNECTOR,
     notes: initial?.notes ?? "",
   });
   const [error, setError] = useState("");
@@ -661,10 +716,12 @@ export function PanelForm({
           setSaving(true);
           setError("");
           try {
+            if (!form.connector_type.trim()) throw new Error("Connector type is required");
             await onSave({
               ...form,
               location_id: Number(form.location_id),
               port_count: Number(form.port_count),
+              connector_type: form.connector_type.trim(),
             });
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not save patch panel");
@@ -673,7 +730,7 @@ export function PanelForm({
           }
         }}
       >
-        <h2>{initial?.id ? "Edit patch panel size" : "New patch panel"}</h2>
+        <h2>{initial?.id ? "Edit patch panel" : "New patch panel"}</h2>
         <div className="form-grid">
           <label className="field">Location
             <select value={form.location_id} onChange={(e) => setForm({ ...form, location_id: e.target.value })} required>
@@ -689,6 +746,10 @@ export function PanelForm({
             value={form.port_count}
             onChange={(port_count) => setForm({ ...form, port_count })}
             unit="ports"
+          />
+          <ConnectorPicker
+            value={form.connector_type}
+            onChange={(connector_type) => setForm({ ...form, connector_type })}
           />
           <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         </div>
@@ -852,7 +913,7 @@ export function FiberForm({
     circuit_id: seed.circuit_id ?? "",
     customer_id: seed.customer_id ?? "",
     fiber_type: seed.fiber_type ?? "SMF OS2",
-    connector_type: seed.connector_type ?? "LC",
+    connector_type: seed.connector_type ?? DEFAULT_CONNECTOR,
     status: seed.status ?? "Spare",
     notes: seed.notes ?? "",
     origin_location_id: seed.origin_location_id?.toString() ?? "",
@@ -886,8 +947,10 @@ export function FiberForm({
           setSaving(true);
           setError("");
           try {
+            if (!form.connector_type.trim()) throw new Error("Connector type is required");
             await onSave({
               ...form,
+              connector_type: form.connector_type.trim(),
               origin_location_id: Number(form.origin_location_id),
               sheath_id: form.sheath_id ? Number(form.sheath_id) : null,
               sheath_fiber_number: form.sheath_fiber_number ? Number(form.sheath_fiber_number) : null,
@@ -910,11 +973,10 @@ export function FiberForm({
               {FIBER_TYPES.map((type) => <option key={type}>{type}</option>)}
             </select>
           </label>
-          <label className="field">Connector
-            <select value={form.connector_type} onChange={(e) => setForm({ ...form, connector_type: e.target.value })}>
-              {CONNECTOR_TYPES.map((type) => <option key={type}>{type}</option>)}
-            </select>
-          </label>
+          <ConnectorPicker
+            value={form.connector_type}
+            onChange={(connector_type) => setForm({ ...form, connector_type })}
+          />
           <label className="field">Status
             <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
               {FIBER_STATUSES.map((status) => <option key={status}>{status}</option>)}

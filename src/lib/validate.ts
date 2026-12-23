@@ -1,6 +1,6 @@
 import {
   CABINET_MOUNTS,
-  CONNECTOR_TYPES,
+  DEFAULT_CONNECTOR,
   FIBER_STATUSES,
   FIBER_TYPES,
   LEGACY_SITE_TYPES,
@@ -145,16 +145,14 @@ export function parseFiberBody(body: Record<string, unknown>): { error: string }
   const origin_panel = asText(body.origin_panel, 40);
   const origin_patch = asText(body.origin_patch, 40);
   const fiber_type = asText(body.fiber_type, 40) || "SMF OS2";
-  const connector_type = asText(body.connector_type, 20) || "LC";
+  const connector_type = asText(body.connector_type, 80) || DEFAULT_CONNECTOR;
   const status = asText(body.status, 20) || "Spare";
   if (origin_location_id == null) return { error: "Origin location is required" };
   if (!origin_rack || !origin_panel || !origin_patch) {
     return { error: "Origin rack, panel, and patch position are required" };
   }
   if (!FIBER_TYPES.includes(fiber_type as (typeof FIBER_TYPES)[number])) return { error: "Fiber type is invalid" };
-  if (!CONNECTOR_TYPES.includes(connector_type as (typeof CONNECTOR_TYPES)[number])) {
-    return { error: "Connector type is invalid" };
-  }
+  if (!connector_type) return { error: "Connector type is required" };
   if (!FIBER_STATUSES.includes(status as (typeof FIBER_STATUSES)[number])) return { error: "Status is invalid" };
 
   const sheath_id = body.sheath_id == null || body.sheath_id === "" ? null : asInt(body.sheath_id);
@@ -198,10 +196,12 @@ export function parsePanelBody(body: Record<string, unknown>): { error: string }
   const rack = asText(body.rack, 40);
   const panel = asText(body.panel, 40);
   const port_count = asInt(body.port_count);
+  const connector_type = asText(body.connector_type, 80) || DEFAULT_CONNECTOR;
   if (location_id == null) return { error: "Panel location is required" };
   if (!rack || !panel) return { error: "Rack and panel are required" };
   if (port_count == null || port_count < 1 || port_count > 288) return { error: "Panel size must be between 1 and 288 ports" };
-  return { value: { location_id, rack, panel, port_count, notes: asText(body.notes, 2000) } };
+  if (!connector_type) return { error: "Connector type is required" };
+  return { value: { location_id, rack, panel, port_count, connector_type, notes: asText(body.notes, 2000) } };
 }
 
 export function parseSplitterBody(body: Record<string, unknown>): { error: string } | { value: SplitterInput } {
