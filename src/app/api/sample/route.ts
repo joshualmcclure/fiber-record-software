@@ -10,13 +10,21 @@ export async function POST(request: Request) {
   const body = await readJson(request);
   const action = typeof body?.action === "string" ? body.action : "";
   if (action === "clear") {
-    await clearSampleData();
-    return json({ ok: true, samplePresent: false });
+    try {
+      await clearSampleData();
+      return json({ ok: true, samplePresent: await samplePresent() });
+    } catch {
+      return json({ error: "Could not clear the sample plant. Try again, or delete remaining records first." }, 500);
+    }
   }
   if (action === "reseed") {
     if (await samplePresent()) return badRequest("Sample data is already loaded");
-    await reseedSampleData();
-    return json({ ok: true, samplePresent: true });
+    try {
+      await reseedSampleData();
+      return json({ ok: true, samplePresent: true });
+    } catch {
+      return json({ error: "Could not reload the sample plant." }, 500);
+    }
   }
   return badRequest("Unknown sample-data action");
 }

@@ -99,6 +99,10 @@ button { cursor: pointer; }
   max-width: 100%;
 }
 
+.plant-tabs {
+  margin-bottom: 12px;
+}
+
 .tab, .btn, .chip {
   border: 1px solid var(--line);
   background: var(--bg-panel);
@@ -325,6 +329,19 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 }
 
 .modal h2 { margin: 0 0 12px; font-size: 18px; }
+
+.confirm-modal {
+  width: min(440px, 100%);
+  height: auto;
+  max-height: none;
+  align-self: center;
+}
+
+.confirm-modal p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.45;
+}
 
 .modal-actions, .row-actions {
   display: flex;
@@ -597,13 +614,18 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
     grid-template-columns: 1fr 1fr;
     gap: 6px;
   }
+  .plant-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
   .tab { width: 100%; white-space: nowrap; }
   .stats {
     flex-wrap: nowrap;
     overflow-x: auto;
     padding: 8px 12px;
     -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
   }
+  .stats::-webkit-scrollbar { display: none; }
   .stat, .stats .muted { flex: 0 0 auto; white-space: nowrap; }
   .map-layout, .map-layout.collapsed {
     grid-template-rows: minmax(340px, 1fr) auto;

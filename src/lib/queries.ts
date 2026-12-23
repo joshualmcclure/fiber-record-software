@@ -172,6 +172,17 @@ export async function updateLocation(id: number, input: LocationInput): Promise<
 }
 
 export async function deleteLocation(id: number): Promise<"deleted" | "in_use" | "missing"> {
+  const location = await getLocation(id);
+  if (!location) return "missing";
+  if (location.is_sample) {
+    await sql(
+      `delete from fiber_records
+       where is_sample = true and (origin_location_id = $1 or term_location_id = $1)`,
+      [id],
+    );
+    await sql("delete from splitters where is_sample = true and host_location_id = $1", [id]);
+    await sql("delete from patch_panels where is_sample = true and location_id = $1", [id]);
+  }
   const used = await sql<{ n: string }>(
     `select count(*)::text as n from fiber_records
      where origin_location_id = $1 or term_location_id = $1`,
@@ -624,19 +635,73 @@ export async function fiberExceedsSheath(sheathId: number | null, fiberNumber: n
 }
 
 export async function clearSampleData(): Promise<void> {
-  await sql("delete from splitters where is_sample = true");
-  await sql("delete from patch_panels where is_sample = true");
-  await sql("delete from fiber_records where is_sample = true");
-  await sql("delete from sheaths where is_sample = true");
-  await sql("delete from locations where is_sample = true");
-  await sql("delete from poles where is_sample = true");
+  await execSql(`
+    delete from splitters where is_sample = true;
+    delete from patch_panels where is_sample = true;
+    delete from fiber_records where is_sample = true;
+    delete from sheaths where is_sample = true;
+    update locations
+      set is_sample = false, updated_at = now()
+      where is_sample = true
+        and (
+          exists (
+            select 1 from fiber_records f
+            where f.origin_location_id = locations.id or f.term_location_id = locations.id
+          )
+          or exists (select 1 from patch_panels p where p.location_id = locations.id)
+          or exists (select 1 from splitters s where s.host_location_id = locations.id)
+        );
+    delete from locations where is_sample = true;
+    update poles
+      set is_sample = false, updated_at = now()
+      where is_sample = true
+        and exists (select 1 from locations l where l.pole_id = poles.id);
+    delete from poles where is_sample = true;
+    insert into app_meta (key, value) values ('sample_data', 'cleared')
+      on conflict (key) do update set value = excluded.value;
+  `);
+}
+
+async function mergeKeptLocation(keptId: number, sampleId: number): Promise<void> {
+  await sql("update fiber_records set origin_location_id = $2 where origin_location_id = $1", [keptId, sampleId]);
+  await sql("update fiber_records set term_location_id = $2 where term_location_id = $1", [keptId, sampleId]);
+  await sql("update sheaths set from_location_id = $2 where from_location_id = $1", [keptId, sampleId]);
+  await sql("update sheaths set to_location_id = $2 where to_location_id = $1", [keptId, sampleId]);
+  await sql("update splitters set host_location_id = $2 where host_location_id = $1", [keptId, sampleId]);
   await sql(
-    `insert into app_meta (key, value) values ('sample_data', 'cleared')
-     on conflict (key) do update set value = excluded.value`,
+    `update patch_panels as kept
+     set location_id = $2
+     where kept.location_id = $1
+       and not exists (
+         select 1 from patch_panels sample
+         where sample.location_id = $2 and sample.rack = kept.rack and sample.panel = kept.panel
+       )`,
+    [keptId, sampleId],
   );
+  await sql("delete from patch_panels where location_id = $1", [keptId]);
+  await sql("delete from locations where id = $1", [keptId]);
 }
 
 export async function reseedSampleData(): Promise<void> {
+  const keptLocations = await sql<{ id: number; name: string }>(
+    "select id, name from locations where is_sample = false",
+  );
+  const keptPoles = await sql<{ id: number; pole_number: string }>(
+    "select id, pole_number from poles where is_sample = false",
+  );
+  const keptSheaths = await sql<{ id: number; cable_id: string }>(
+    "select id, cable_id from sheaths where is_sample = false",
+  );
+  for (const location of keptLocations) {
+    await sql("update locations set name = $2 where id = $1", [location.id, `__kept_location_${location.id}`]);
+  }
+  for (const pole of keptPoles) {
+    await sql("update poles set pole_number = $2 where id = $1", [pole.id, `__kept_pole_${pole.id}`]);
+  }
+  for (const sheath of keptSheaths) {
+    await sql("update sheaths set cable_id = $2 where id = $1", [sheath.id, `__kept_sheath_${sheath.id}`]);
+  }
+
   const seed = await readFile("migrations/002_seed.sql", "utf8");
   const osp = await readFile("migrations/003_osp.sql", "utf8");
   const sizes = await readFile("migrations/004_sizes_splitters.sql", "utf8");
@@ -645,6 +710,40 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(osp);
   await execSql(sizes);
   await execSql(connectors);
+
+  for (const location of keptLocations) {
+    const sample = await sql<{ id: number }>(
+      "select id from locations where is_sample = true and name = $1 limit 1",
+      [location.name],
+    );
+    if (sample[0]) await mergeKeptLocation(location.id, sample[0].id);
+    else await sql("update locations set name = $2 where id = $1", [location.id, location.name]);
+  }
+  for (const pole of keptPoles) {
+    const sample = await sql<{ id: number }>(
+      "select id from poles where is_sample = true and pole_number = $1 limit 1",
+      [pole.pole_number],
+    );
+    if (sample[0]) {
+      await sql("update locations set pole_id = $2 where pole_id = $1", [pole.id, sample[0].id]);
+      await sql("delete from poles where id = $1", [pole.id]);
+    } else {
+      await sql("update poles set pole_number = $2 where id = $1", [pole.id, pole.pole_number]);
+    }
+  }
+  for (const sheath of keptSheaths) {
+    const sample = await sql<{ id: number }>(
+      "select id from sheaths where is_sample = true and cable_id = $1 limit 1",
+      [sheath.cable_id],
+    );
+    if (sample[0]) {
+      await sql("update fiber_records set sheath_id = $2 where sheath_id = $1", [sheath.id, sample[0].id]);
+      await sql("update splitters set feeder_sheath_id = $2 where feeder_sheath_id = $1", [sheath.id, sample[0].id]);
+      await sql("delete from sheaths where id = $1", [sheath.id]);
+    } else {
+      await sql("update sheaths set cable_id = $2 where id = $1", [sheath.id, sheath.cable_id]);
+    }
+  }
 }
 
 export async function findLocationByName(name: string): Promise<Location | null> {

@@ -154,6 +154,16 @@ export function AppShell() {
   const [panelPanel, setPanelPanel] = useState("");
   const [selectedPort, setSelectedPort] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState("");
+  const [plantSection, setPlantSection] = useState<"records" | "panels">("records");
+  const [notice, setNotice] = useState("");
+  const [noticeKind, setNoticeKind] = useState<"ok" | "error">("ok");
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const reload = useCallback(async () => {
     const next = await api<Bootstrap>("/api/bootstrap");
@@ -202,6 +212,13 @@ export function AppShell() {
   const visibleSheaths = sheaths.filter((sheath) =>
     !plantNeedle ||
     [sheath.cable_id, sheath.name, sheath.fiber_count, sheath.cable_type, sheath.status, sheath.notes]
+      .join(" ")
+      .toLowerCase()
+      .includes(plantNeedle),
+  );
+  const visiblePanels = patchPanels.filter((panel) =>
+    !plantNeedle ||
+    [panel.location_name, panel.rack, panel.panel, panel.port_count, panel.connector_type, panel.notes]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
@@ -415,6 +432,25 @@ export function AppShell() {
     if (sheath) setEditRoute(sheath.route);
   }
 
+  function askConfirm(title: string, message: string, confirmLabel: string, run: () => Promise<void>) {
+    setConfirmAction({ title, message, confirmLabel, run });
+  }
+
+  async function runConfirm() {
+    if (!confirmAction) return;
+    setConfirmBusy(true);
+    try {
+      await confirmAction.run();
+      setConfirmAction(null);
+    } catch (err) {
+      setNoticeKind("error");
+      setNotice(err instanceof Error ? err.message : "The action failed");
+      setConfirmAction(null);
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
   if (!data && !error) {
     return <div className="panel-page">Loading fiber plant…</div>;
   }
@@ -471,6 +507,7 @@ export function AppShell() {
         <span className="stat"><strong>{stats.spare}</strong>spare</span>
         <span className="stat"><strong>{stats.fault}</strong>fault</span>
         {data?.samplePresent && <span className="muted">Sample Harborview plant loaded</span>}
+        {notice && <span className={noticeKind === "error" ? "error" : "ok"}>{notice}</span>}
       </div>
 
       {error && <div className="panel-page error">{error}</div>}
@@ -694,10 +731,18 @@ export function AppShell() {
                     <button
                       className="btn danger"
                       onClick={async () => {
-                        if (!confirm(`Delete pole ${selectedPole.pole_number}?`)) return;
-                        await api(`/api/poles/${selectedPole.id}`, { method: "DELETE" });
-                        setSelectedPoleId(null);
-                        await reload();
+                        askConfirm(
+                          `Delete pole ${selectedPole.pole_number}?`,
+                          "This removes the pole from the plant map.",
+                          "Delete pole",
+                          async () => {
+                            await api(`/api/poles/${selectedPole.id}`, { method: "DELETE" });
+                            setSelectedPoleId(null);
+                            await reload();
+                            setNoticeKind("ok");
+                            setNotice(`Deleted pole ${selectedPole.pole_number}.`);
+                          },
+                        );
                       }}
                     >
                       Delete
@@ -740,9 +785,17 @@ export function AppShell() {
                           <button
                             className="btn danger"
                             onClick={async () => {
-                              if (!confirm(`Delete splitter ${splitter.splitter_id}?`)) return;
-                              await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
-                              await reload();
+                              askConfirm(
+                                `Delete splitter ${splitter.splitter_id}?`,
+                                "This removes the splitter from its host site.",
+                                "Delete splitter",
+                                async () => {
+                                  await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
+                                  await reload();
+                                  setNoticeKind("ok");
+                                  setNotice(`Deleted splitter ${splitter.splitter_id}.`);
+                                },
+                              );
                             }}
                           >
                             Delete
@@ -757,14 +810,20 @@ export function AppShell() {
                     <button
                       className="btn danger"
                       onClick={async () => {
-                        if (!confirm("Delete this location?")) return;
-                        try {
-                          await api(`/api/locations/${selectedLocation.id}`, { method: "DELETE" });
-                          setSelectedLocationId(null);
-                          await reload();
-                        } catch (err) {
-                          alert(err instanceof Error ? err.message : "Could not delete location");
-                        }
+                        askConfirm(
+                          "Delete this location?",
+                          selectedLocation.is_sample
+                            ? "Sample fiber records, panels, and splitters at this site will also be removed. Records you added yourself stay in place."
+                            : "Fiber records at this site must be reassigned or deleted first.",
+                          "Delete location",
+                          async () => {
+                            await api(`/api/locations/${selectedLocation.id}`, { method: "DELETE" });
+                            setSelectedLocationId(null);
+                            await reload();
+                            setNoticeKind("ok");
+                            setNotice(`Deleted ${selectedLocation.name}.`);
+                          },
+                        );
                       }}
                     >
                       Delete
@@ -934,9 +993,17 @@ export function AppShell() {
                         <button
                           className="btn danger"
                           onClick={async () => {
-                            if (!confirm("Delete this fiber record?")) return;
-                            await api(`/api/fibers/${fiber.id}`, { method: "DELETE" });
-                            await reload();
+                            askConfirm(
+                              "Delete this fiber record?",
+                              fiber.circuit_id ? `Circuit ${fiber.circuit_id} will be removed.` : "This fiber record will be removed.",
+                              "Delete record",
+                              async () => {
+                                await api(`/api/fibers/${fiber.id}`, { method: "DELETE" });
+                                await reload();
+                                setNoticeKind("ok");
+                                setNotice("Deleted the fiber record.");
+                              },
+                            );
                           }}
                         >
                           Delete
@@ -967,7 +1034,28 @@ export function AppShell() {
               Add patch panel
             </button>
             {selectedPanel && (
-              <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
+              <>
+                <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
+                <button
+                  className="btn danger"
+                  onClick={() =>
+                    askConfirm(
+                      `Delete panel ${selectedPanel.rack}/${selectedPanel.panel}?`,
+                      "This removes the patch panel record. Fiber assignments on those ports stay in place.",
+                      "Delete panel",
+                      async () => {
+                        await api(`/api/panels/${selectedPanel.id}`, { method: "DELETE" });
+                        setPanelPanel("");
+                        await reload();
+                        setNoticeKind("ok");
+                        setNotice(`Deleted panel ${selectedPanel.rack}/${selectedPanel.panel}.`);
+                      },
+                    )
+                  }
+                >
+                  Delete panel
+                </button>
+              </>
             )}
           </div>
           <div className="filter-grid">
@@ -1074,6 +1162,76 @@ export function AppShell() {
 
       {tab === "plant" && (
         <div className="panel-page">
+          <div className="tabs plant-tabs">
+            <button className={`tab ${plantSection === "records" ? "active" : ""}`} onClick={() => setPlantSection("records")}>
+              Plant records
+            </button>
+            <button className={`tab ${plantSection === "panels" ? "active" : ""}`} onClick={() => setPlantSection("panels")}>
+              Add Panel
+            </button>
+          </div>
+          {plantSection === "panels" ? (
+            <>
+              <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
+                <button className="btn primary" onClick={() => setPanelForm({ port_count: 24, connector_type: "LC/UPC" })}>
+                  Add panel
+                </button>
+              </div>
+              <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
+                Search panels
+                <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Location, rack, panel, connector…" />
+              </label>
+              {visiblePanels.length === 0 ? (
+                <p className="muted">No patch panels yet. Add a panel to set its location, rack, size, and connector type.</p>
+              ) : (
+                <div className="cards">
+                  {visiblePanels.map((panel) => (
+                    <div className="card" key={panel.id}>
+                      <h3>{panel.location_name}</h3>
+                      <div className="muted">Rack {panel.rack} · Panel {panel.panel}</div>
+                      <p>{panel.port_count} ports · {panel.connector_type || "LC/UPC"}</p>
+                      {panel.notes && <div className="muted">{panel.notes}</div>}
+                      <div className="row-actions">
+                        <button
+                          className="btn"
+                          onClick={() => {
+                            setPanelLocationId(String(panel.location_id));
+                            setPanelRack(panel.rack);
+                            setPanelPanel(panel.panel);
+                            setSelectedPort(null);
+                            setSelectedFiberId(null);
+                            setTab("panel");
+                          }}
+                        >
+                          Open ports
+                        </button>
+                        <button className="btn" onClick={() => setPanelForm(panel)}>Edit</button>
+                        <button
+                          className="btn danger"
+                          onClick={() =>
+                            askConfirm(
+                              `Delete panel ${panel.rack}/${panel.panel}?`,
+                              "This removes the patch panel record. Fiber assignments on those ports stay in place.",
+                              "Delete panel",
+                              async () => {
+                                await api(`/api/panels/${panel.id}`, { method: "DELETE" });
+                                await reload();
+                                setNoticeKind("ok");
+                                setNotice(`Deleted panel ${panel.rack}/${panel.panel}.`);
+                              },
+                            )
+                          }
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+          <>
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>
             <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
@@ -1087,11 +1245,23 @@ export function AppShell() {
             {data?.samplePresent ? (
               <button
                 className="btn danger"
-                onClick={async () => {
-                  if (!confirm("Clear the sample Harborview plant? Records you added yourself stay in place.")) return;
-                  await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
-                  await reload();
-                }}
+                onClick={() =>
+                  askConfirm(
+                    "Clear sample data?",
+                    "This deletes the sample Harborview locations, poles, sheaths, panels, splitters, and fiber records. Records you added yourself stay in place.",
+                    "Clear sample data",
+                    async () => {
+                      await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+                      setSelectedLocationId(null);
+                      setSelectedPoleId(null);
+                      setSelectedSheathId(null);
+                      setSelectedFiberId(null);
+                      await reload();
+                      setNoticeKind("ok");
+                      setNotice("Sample Harborview plant cleared.");
+                    },
+                  )
+                }
               >
                 Clear sample data
               </button>
@@ -1099,8 +1269,15 @@ export function AppShell() {
               <button
                 className="btn gold"
                 onClick={async () => {
-                  await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
-                  await reload();
+                  try {
+                    await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
+                    await reload();
+                    setNoticeKind("ok");
+                    setNotice("Sample Harborview plant loaded.");
+                  } catch (err) {
+                    setNoticeKind("error");
+                    setNotice(err instanceof Error ? err.message : "Could not reload sample data");
+                  }
                 }}
               >
                 Reload sample data
@@ -1125,9 +1302,17 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      if (!confirm(`Delete pole ${pole.pole_number}?`)) return;
-                      await api(`/api/poles/${pole.id}`, { method: "DELETE" });
-                      await reload();
+                      askConfirm(
+                        `Delete pole ${pole.pole_number}?`,
+                        "This removes the pole from the plant map.",
+                        "Delete pole",
+                        async () => {
+                          await api(`/api/poles/${pole.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice(`Deleted pole ${pole.pole_number}.`);
+                        },
+                      );
                     }}
                   >
                     Delete
@@ -1160,13 +1345,19 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      if (!confirm("Delete this location?")) return;
-                      try {
-                        await api(`/api/locations/${location.id}`, { method: "DELETE" });
-                        await reload();
-                      } catch (err) {
-                        alert(err instanceof Error ? err.message : "Could not delete location");
-                      }
+                      askConfirm(
+                        "Delete this location?",
+                        location.is_sample
+                          ? "Sample fiber records, panels, and splitters at this site will also be removed. Records you added yourself stay in place."
+                          : "Fiber records at this site must be reassigned or deleted first.",
+                        "Delete location",
+                        async () => {
+                          await api(`/api/locations/${location.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice(`Deleted ${location.name}.`);
+                        },
+                      );
                     }}
                   >
                     Delete
@@ -1194,9 +1385,17 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      if (!confirm(`Delete splitter ${splitter.splitter_id}?`)) return;
-                      await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
-                      await reload();
+                      askConfirm(
+                        `Delete splitter ${splitter.splitter_id}?`,
+                        "This removes the splitter from its host site.",
+                        "Delete splitter",
+                        async () => {
+                          await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice(`Deleted splitter ${splitter.splitter_id}.`);
+                        },
+                      );
                     }}
                   >
                     Delete
@@ -1234,9 +1433,17 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      if (!confirm("Delete this sheath? Fiber records keep their other details.")) return;
-                      await api(`/api/sheaths/${sheath.id}`, { method: "DELETE" });
-                      await reload();
+                      askConfirm(
+                        "Delete this sheath?",
+                        "Fiber records keep their other details.",
+                        "Delete sheath",
+                        async () => {
+                          await api(`/api/sheaths/${sheath.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice(`Deleted sheath ${sheath.cable_id}.`);
+                        },
+                      );
                     }}
                   >
                     Delete
@@ -1245,6 +1452,8 @@ export function AppShell() {
               </div>
             ))}
           </div>
+          </>
+          )}
         </div>
       )}
 
@@ -1309,6 +1518,22 @@ export function AppShell() {
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
         />
+      )}
+      {confirmAction && (
+        <div className="modal-backdrop">
+          <div className="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+            <h2 id="confirm-title">{confirmAction.title}</h2>
+            <p>{confirmAction.message}</p>
+            <div className="modal-actions">
+              <button className="btn danger" type="button" disabled={confirmBusy} onClick={() => void runConfirm()}>
+                {confirmBusy ? "Working…" : confirmAction.confirmLabel}
+              </button>
+              <button className="btn" type="button" disabled={confirmBusy} onClick={() => setConfirmAction(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
