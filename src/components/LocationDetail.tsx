@@ -1,6 +1,7 @@
 "use client";
 
-import type { FiberView, Location, PatchPanel, Splitter } from "@/lib/types";
+import { panelTieLabel, tiesAtLocation, tiesForPanel } from "@/lib/panelTies";
+import type { FiberView, Location, PanelTie, PatchPanel, Splitter } from "@/lib/types";
 
 function padPort(value: string): string {
   return /^\d+$/.test(value) ? value.padStart(2, "0") : value;
@@ -74,22 +75,33 @@ export function LocationDetail({
   panels,
   splitters,
   fibers,
+  panelTies,
   onOpenPanel,
   onAddPanel,
   onAddSplitter,
   onEditSplitter,
+  onAddTie,
+  onEditTie,
+  onAssignTie,
+  onDeleteTie,
 }: {
   location: Location;
   panels: PatchPanel[];
   splitters: Splitter[];
   fibers: FiberView[];
+  panelTies: PanelTie[];
   onOpenPanel: (panel: PatchPanel) => void;
   onAddPanel: () => void;
   onAddSplitter: () => void;
   onEditSplitter: (splitter: Splitter) => void;
+  onAddTie: () => void;
+  onEditTie: (tie: PanelTie) => void;
+  onAssignTie: (tie: PanelTie) => void;
+  onDeleteTie: (tie: PanelTie) => void;
 }) {
   const racks = panelsByRack(panels, location.id);
   const siteSplitters = splittersAtLocation(splitters, location.id);
+  const siteTies = tiesAtLocation(panelTies, location.id);
 
   return (
     <div className="location-detail">
@@ -119,6 +131,12 @@ export function LocationDetail({
                         <strong>Panel {panel.panel}</strong>
                         <span>{occupied}/{panel.port_count} ports occupied</span>
                         <span>{panel.connector_type || "LC/UPC"}</span>
+                        {tiesForPanel(panelTies, panel.id).map((tie) => (
+                          <span key={tie.id}>
+                            Tied to {tie.a_panel_id === panel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
+                            {" · "}{tie.cable_id}
+                          </span>
+                        ))}
                         <span className="mini-ports" aria-hidden="true">
                           {ports.map((port) => (
                             <span key={port.pos} className={`mini-port ${port.occupied ? "occupied" : ""}`} />
@@ -129,6 +147,38 @@ export function LocationDetail({
                   })}
                 </div>
               </section>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="inventory-section">
+        <div className="inventory-head">
+          <h4>Tied panels</h4>
+          <button className="btn primary" type="button" onClick={onAddTie}>+ Tie Panels</button>
+        </div>
+        {siteTies.length === 0 ? (
+          <p className="muted">No panels tied to another location yet</p>
+        ) : (
+          <div className="inventory-list">
+            {siteTies.map((tie) => (
+              <div key={tie.id} className="inventory-row static">
+                <strong>{panelTieLabel(tie)}</strong>
+                <span>{tie.cable_id} · {tie.port_count} ports tied</span>
+                <span>
+                  Ports {tie.a_start_port}–{tie.a_start_port + tie.port_count - 1}
+                  {" ↔ "}
+                  {tie.b_start_port}–{tie.b_start_port + tie.port_count - 1}
+                  {" · fibers "}
+                  {tie.sheath_start_fiber}–{tie.sheath_start_fiber + tie.port_count - 1}
+                </span>
+                {tie.notes && <span>{tie.notes}</span>}
+                <div className="row-actions">
+                  <button className="btn" type="button" onClick={() => onAssignTie(tie)}>Assign spare ports</button>
+                  <button className="btn" type="button" onClick={() => onEditTie(tie)}>Edit</button>
+                  <button className="btn danger" type="button" onClick={() => onDeleteTie(tie)}>Delete</button>
+                </div>
+              </div>
             ))}
           </div>
         )}

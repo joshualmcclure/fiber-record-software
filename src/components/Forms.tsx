@@ -22,11 +22,13 @@ import {
   type FiberView,
   type LatLng,
   type Location,
+  type PanelTie,
   type PatchPanel,
   type Pole,
   type Sheath,
   type Splitter,
 } from "@/lib/types";
+import { tiedEndForPort } from "@/lib/panelTies";
 
 type GeocodeMatch = { latitude: number; longitude: number; label: string };
 
@@ -893,10 +895,45 @@ export function SplitterForm({
   );
 }
 
+function withTiedFarEnd<T extends {
+  origin_location_id: string;
+  origin_rack: string;
+  origin_panel: string;
+  origin_patch: string;
+  sheath_id: string;
+  sheath_fiber_number: string;
+  term_location_id: string;
+  term_rack: string;
+  term_panel: string;
+  term_patch: string;
+  term_sheath_fiber_number: string;
+}>(
+  form: T,
+  panels: PatchPanel[],
+  ties: PanelTie[],
+): T {
+  const locationId = Number(form.origin_location_id);
+  if (!locationId || !form.origin_rack || !form.origin_panel || !form.origin_patch) return form;
+  const tied = tiedEndForPort(ties, panels, locationId, form.origin_rack, form.origin_panel, form.origin_patch);
+  if (!tied) return form;
+  return {
+    ...form,
+    sheath_id: String(tied.sheathId),
+    sheath_fiber_number: String(tied.fiberNumber),
+    term_location_id: String(tied.farLocationId),
+    term_rack: tied.farRack,
+    term_panel: tied.farPanel,
+    term_patch: tied.farPatch,
+    term_sheath_fiber_number: String(tied.fiberNumber),
+  };
+}
+
 export function FiberForm({
   initial,
   locations,
   sheaths,
+  panels,
+  panelTies,
   preset,
   onCancel,
   onSave,
@@ -904,12 +941,14 @@ export function FiberForm({
   initial?: FiberView | null;
   locations: Location[];
   sheaths: Sheath[];
+  panels: PatchPanel[];
+  panelTies: PanelTie[];
   preset?: Partial<FiberView> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
 }) {
   const seed = initial ?? preset ?? {};
-  const [form, setForm] = useState({
+  const [form, setForm] = useState(() => withTiedFarEnd({
     circuit_id: seed.circuit_id ?? "",
     customer_id: seed.customer_id ?? "",
     fiber_type: seed.fiber_type ?? "SMF OS2",
@@ -927,7 +966,7 @@ export function FiberForm({
     term_panel: seed.term_panel ?? "",
     term_patch: seed.term_patch ?? "",
     term_sheath_fiber_number: seed.term_sheath_fiber_number?.toString() ?? "",
-  });
+  }, panels, panelTies));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const fiberNumber = useMemo(() => {
@@ -937,6 +976,18 @@ export function FiberForm({
   const selectedSheath = sheaths.find((sheath) => String(sheath.id) === form.sheath_id);
   const fiberOutOfRange =
     selectedSheath != null && fiberNumber != null && fiberNumber > selectedSheath.fiber_count;
+  const tiedEnd = tiedEndForPort(
+    panelTies,
+    panels,
+    Number(form.origin_location_id),
+    form.origin_rack,
+    form.origin_panel,
+    form.origin_patch,
+  );
+
+  function updateOrigin(patch: Partial<typeof form>) {
+    setForm((current) => withTiedFarEnd({ ...current, ...patch }, panels, panelTies));
+  }
 
   return (
     <div className="modal-backdrop">
@@ -994,15 +1045,20 @@ export function FiberForm({
             {fiberOutOfRange && <span className="error">Fiber number is outside this cable size</span>}
           </label>
           <div className="field">TIA-598 color<FiberColor fiberNumber={fiberNumber} /></div>
+          {tiedEnd && (
+            <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              Tied ports: this fiber lands on {tiedEnd.farLocationName} rack {tiedEnd.farRack} panel {tiedEnd.farPanel} port {tiedEnd.farPatch} through {tiedEnd.cableId} fiber {tiedEnd.fiberNumber}.
+            </p>
+          )}
           <label className="field">Origin location
-            <select value={form.origin_location_id} onChange={(e) => setForm({ ...form, origin_location_id: e.target.value })} required>
+            <select value={form.origin_location_id} onChange={(e) => updateOrigin({ origin_location_id: e.target.value })} required>
               <option value="">Select location</option>
               {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
-          <label className="field">Origin rack<input value={form.origin_rack} onChange={(e) => setForm({ ...form, origin_rack: e.target.value })} required /></label>
-          <label className="field">Origin panel<input value={form.origin_panel} onChange={(e) => setForm({ ...form, origin_panel: e.target.value })} required /></label>
-          <label className="field">Origin patch position<input value={form.origin_patch} onChange={(e) => setForm({ ...form, origin_patch: e.target.value })} required /></label>
+          <label className="field">Origin rack<input value={form.origin_rack} onChange={(e) => updateOrigin({ origin_rack: e.target.value })} required /></label>
+          <label className="field">Origin panel<input value={form.origin_panel} onChange={(e) => updateOrigin({ origin_panel: e.target.value })} required /></label>
+          <label className="field">Origin patch position<input value={form.origin_patch} onChange={(e) => updateOrigin({ origin_patch: e.target.value })} required /></label>
           <label className="field">Termination location
             <select value={form.term_location_id} onChange={(e) => setForm({ ...form, term_location_id: e.target.value })}>
               <option value="">Dark / unterminated</option>
@@ -1018,6 +1074,179 @@ export function FiberForm({
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save fiber record"}</button>
+          <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function defaultTieCount(panelA: PatchPanel | undefined, panelB: PatchPanel | undefined, sheath: Sheath | undefined, aStart: number, bStart: number, fiberStart: number): number {
+  const limits = [
+    panelA ? panelA.port_count - aStart + 1 : 0,
+    panelB ? panelB.port_count - bStart + 1 : 0,
+    sheath ? sheath.fiber_count - fiberStart + 1 : 0,
+  ].filter((value) => value > 0);
+  return limits.length ? Math.min(...limits) : 24;
+}
+
+export function PanelTieForm({
+  initial,
+  locations,
+  panels,
+  sheaths,
+  preset,
+  onCancel,
+  onSave,
+}: {
+  initial?: PanelTie | null;
+  locations: Location[];
+  panels: PatchPanel[];
+  sheaths: Sheath[];
+  preset?: Partial<PanelTie> | null;
+  onCancel: () => void;
+  onSave: (value: Record<string, unknown>) => Promise<void>;
+}) {
+  const seed = initial ?? preset ?? {};
+  const [form, setForm] = useState({
+    sheath_id: seed.sheath_id?.toString() ?? "",
+    a_panel_id: seed.a_panel_id?.toString() ?? "",
+    b_panel_id: seed.b_panel_id?.toString() ?? "",
+    a_start_port: String(seed.a_start_port ?? 1),
+    b_start_port: String(seed.b_start_port ?? 1),
+    sheath_start_fiber: String(seed.sheath_start_fiber ?? 1),
+    port_count: String(seed.port_count ?? 24),
+    notes: seed.notes ?? "",
+  });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const sheath = sheaths.find((item) => String(item.id) === form.sheath_id);
+  const panelA = panels.find((item) => String(item.id) === form.a_panel_id);
+  const panelB = panels.find((item) => String(item.id) === form.b_panel_id);
+  const panelsAt = (locationId: number | null | undefined) =>
+    panels.filter((panel) => locationId == null || panel.location_id === locationId);
+
+  function applyDefaults(next: typeof form) {
+    const nextSheath = sheaths.find((item) => String(item.id) === next.sheath_id);
+    const nextA = panels.find((item) => String(item.id) === next.a_panel_id);
+    const nextB = panels.find((item) => String(item.id) === next.b_panel_id);
+    const aStart = Number(next.a_start_port) || 1;
+    const bStart = Number(next.b_start_port) || 1;
+    const fiberStart = Number(next.sheath_start_fiber) || 1;
+    return {
+      ...next,
+      port_count: String(defaultTieCount(nextA, nextB, nextSheath, aStart, bStart, fiberStart)),
+    };
+  }
+
+  return (
+    <div className="modal-backdrop">
+      <form
+        className="modal"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setSaving(true);
+          setError("");
+          try {
+            await onSave({
+              sheath_id: Number(form.sheath_id),
+              a_panel_id: Number(form.a_panel_id),
+              b_panel_id: Number(form.b_panel_id),
+              a_start_port: Number(form.a_start_port),
+              b_start_port: Number(form.b_start_port),
+              sheath_start_fiber: Number(form.sheath_start_fiber),
+              port_count: Number(form.port_count),
+              notes: form.notes,
+            });
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not save panel tie");
+          } finally {
+            setSaving(false);
+          }
+        }}
+      >
+        <h2>{initial?.id ? "Edit panel tie" : "Tie patch panels"}</h2>
+        <p className="muted">
+          Tie a panel at one location to a panel at another location through a sheath. Matching ports stay together when you assign a fiber. A 144-count cable with a 144-port panel on each end maps port 1 to port 1, port 2 to port 2, and so on.
+        </p>
+        <div className="form-grid">
+          <label className="field" style={{ gridColumn: "1 / -1" }}>Sheath / cable
+            <select
+              value={form.sheath_id}
+              onChange={(e) => {
+                const nextSheath = sheaths.find((item) => String(item.id) === e.target.value);
+                const nextA = panelsAt(nextSheath?.from_location_id)[0];
+                const nextB = panelsAt(nextSheath?.to_location_id).find((panel) => panel.id !== nextA?.id);
+                setForm(applyDefaults({
+                  ...form,
+                  sheath_id: e.target.value,
+                  a_panel_id: nextA ? String(nextA.id) : "",
+                  b_panel_id: nextB ? String(nextB.id) : "",
+                }));
+              }}
+              required
+            >
+              <option value="">Select sheath</option>
+              {sheaths.map((item) => (
+                <option key={item.id} value={item.id}>{item.cable_id} · {item.fiber_count} ct · {item.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">Near-end panel
+            <select
+              value={form.a_panel_id}
+              onChange={(e) => setForm(applyDefaults({ ...form, a_panel_id: e.target.value }))}
+              required
+            >
+              <option value="">Select panel</option>
+              {panelsAt(sheath?.from_location_id ?? null).map((panel) => (
+                <option key={panel.id} value={panel.id}>
+                  {panel.location_name} · {panel.rack}/{panel.panel} · {panel.port_count} ports
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">Far-end panel
+            <select
+              value={form.b_panel_id}
+              onChange={(e) => setForm(applyDefaults({ ...form, b_panel_id: e.target.value }))}
+              required
+            >
+              <option value="">Select panel</option>
+              {panels
+                .filter((panel) => panel.id !== panelA?.id && (sheath?.to_location_id == null || panel.location_id === sheath.to_location_id || panel.location_id !== panelA?.location_id))
+                .map((panel) => (
+                  <option key={panel.id} value={panel.id}>
+                    {panel.location_name} · {panel.rack}/{panel.panel} · {panel.port_count} ports
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="field">Near-end start port
+            <input value={form.a_start_port} onChange={(e) => setForm(applyDefaults({ ...form, a_start_port: e.target.value }))} required />
+          </label>
+          <label className="field">Far-end start port
+            <input value={form.b_start_port} onChange={(e) => setForm(applyDefaults({ ...form, b_start_port: e.target.value }))} required />
+          </label>
+          <label className="field">Sheath start fiber
+            <input value={form.sheath_start_fiber} onChange={(e) => setForm(applyDefaults({ ...form, sheath_start_fiber: e.target.value }))} required />
+          </label>
+          <label className="field">Tied ports / fibers
+            <input value={form.port_count} onChange={(e) => setForm({ ...form, port_count: e.target.value })} required />
+            {panelA && panelB && sheath && (
+              <span className="muted">
+                Maps {panelA.location_name} ports {form.a_start_port}–{Number(form.a_start_port) + Number(form.port_count) - 1}
+                {" "}to {panelB.location_name} ports {form.b_start_port}–{Number(form.b_start_port) + Number(form.port_count) - 1}
+                {" "}on {sheath.cable_id} fibers {form.sheath_start_fiber}–{Number(form.sheath_start_fiber) + Number(form.port_count) - 1}.
+              </span>
+            )}
+          </label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+        </div>
+        {locations.length === 0 && <p className="muted">Add locations and panels before tying them.</p>}
+        {error && <p className="error">{error}</p>}
+        <div className="modal-actions">
+          <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save panel tie"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
         </div>
       </form>

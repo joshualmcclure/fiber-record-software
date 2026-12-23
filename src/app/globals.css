@@ -695,6 +695,10 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .mini-port.occupied { background: var(--cyan); }
 
 .splitter-face .btn { justify-self: start; margin-top: 4px; }
+
+.inventory-row .row-actions {
+  margin-top: 6px;
+}
 .muted { color: var(--muted); }
 .error { color: #ffb4b4; }
 .ok { color: #8ef0c8; }

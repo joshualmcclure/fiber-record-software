@@ -16,7 +16,7 @@ Add or edit a location, splice case, fiber cabinet, or pole from the form with l
 
 Outside plant records include pole numbers, splice case IDs and mount types, and fiber cabinet IDs. Aerial routes can snap to poles while drawing or editing.
 
-Cable size, patch panel port count, and fiber cabinet capacity can be set from standard presets or a custom number. Patch panels store a connector type from the standard fiber connector list, or a custom typed value. Use **Locations / Sheaths → Add Panel** to create or edit panels, including location, rack, panel number, port count, and connector type. New fiber records opened from a panel default to that panel's connector. PON splitters can be placed in a cabinet, splice case, or site, with a selectable split ratio such as 1x32 or 1x8.
+Cable size, patch panel port count, and fiber cabinet capacity can be set from standard presets or a custom number. Patch panels store a connector type from the standard fiber connector list, or a custom typed value. Use **Locations / Sheaths → Add Panel** to create or edit panels, including location, rack, panel number, port count, and connector type. New fiber records opened from a panel default to that panel's connector. **Tie Panels** links a panel at one location to a panel at another location through a sheath. A 144-count cable with a 144-port panel on each end maps port 1 to port 1, and assigning a fiber fills both panel ports. PON splitters can be placed in a cabinet, splice case, or site, with a selectable split ratio such as 1x32 or 1x8.
 
 Clicking an occupied patch panel port, a fiber record, or a mapped route shows the geodesic path distance in feet, inches, meters, and miles. **View Path on Map** highlights that route and the origin and termination sites.
 

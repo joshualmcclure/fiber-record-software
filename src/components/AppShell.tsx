@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
-import { FiberForm, LocationForm, PanelForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { FiberForm, LocationForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
+import { panelTieLabel, tiesForPanel } from "@/lib/panelTies";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
 import { api, downloadUrl } from "@/lib/client";
@@ -15,6 +16,7 @@ import type {
   FiberView,
   LatLng,
   Location,
+  PanelTie,
   PatchPanel,
   PlantLayer,
   Pole,
@@ -149,6 +151,7 @@ export function AppShell() {
   const [sheathForm, setSheathForm] = useState<Partial<Sheath> | null>(null);
   const [fiberForm, setFiberForm] = useState<FiberView | Partial<FiberView> | null>(null);
   const [panelForm, setPanelForm] = useState<Partial<PatchPanel> | null>(null);
+  const [panelTieForm, setPanelTieForm] = useState<PanelTie | Partial<PanelTie> | null>(null);
   const [splitterForm, setSplitterForm] = useState<Partial<Splitter> | null>(null);
   const [panelLocationId, setPanelLocationId] = useState("");
   const [panelRack, setPanelRack] = useState("");
@@ -182,6 +185,7 @@ export function AppShell() {
   const poles = useMemo(() => data?.poles ?? [], [data]);
   const sheaths = useMemo(() => data?.sheaths ?? [], [data]);
   const patchPanels = useMemo(() => data?.panels ?? [], [data]);
+  const panelTies = useMemo(() => data?.panelTies ?? [], [data]);
   const splitters = useMemo(() => data?.splitters ?? [], [data]);
   const filtered = useMemo(
     () => fibers.filter((fiber) => matchesFilters(fiber, filters, locations, splitters)),
@@ -349,6 +353,28 @@ export function AppShell() {
     }
     setSplitterForm(null);
     await reload();
+  }
+
+  async function savePanelTie(value: Record<string, unknown>) {
+    const editing = panelTieForm && "id" in panelTieForm && panelTieForm.id;
+    if (editing) {
+      await api(`/api/panel-ties/${editing}`, { method: "PATCH", body: JSON.stringify(value) });
+    } else {
+      await api("/api/panel-ties", { method: "POST", body: JSON.stringify(value) });
+    }
+    setPanelTieForm(null);
+    await reload();
+  }
+
+  async function assignPanelTie(tie: PanelTie) {
+    const result = await api<{ created: number; skipped: number }>(`/api/panel-ties/${tie.id}/assign`, { method: "POST" });
+    await reload();
+    setNoticeKind("ok");
+    setNotice(
+      result.created
+        ? `Assigned ${result.created} tied port${result.created === 1 ? "" : "s"} on ${tie.cable_id}.`
+        : `No spare tied ports were available on ${tie.cable_id}.`,
+    );
   }
 
   async function saveFiber(value: Record<string, unknown>) {
@@ -794,6 +820,7 @@ export function AppShell() {
                     panels={patchPanels}
                     splitters={splitters}
                     fibers={fibers}
+                    panelTies={panelTies}
                     onOpenPanel={openPanelMatrix}
                     onAddPanel={() => setPanelForm({
                       location_id: selectedLocation.id,
@@ -805,6 +832,29 @@ export function AppShell() {
                       size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
                     })}
                     onEditSplitter={(splitter) => setSplitterForm(splitter)}
+                    onAddTie={() => setPanelTieForm({})}
+                    onEditTie={(tie) => setPanelTieForm(tie)}
+                    onAssignTie={(tie) => {
+                      askConfirm(
+                        "Assign spare tied ports?",
+                        `This creates spare fiber records for unused ports on ${panelTieLabel(tie)}. Ports or sheath fibers that are already assigned stay unchanged.`,
+                        "Assign spare ports",
+                        async () => { await assignPanelTie(tie); },
+                      );
+                    }}
+                    onDeleteTie={(tie) => {
+                      askConfirm(
+                        "Delete this panel tie?",
+                        "Fiber records already assigned to those ports stay in place.",
+                        "Delete panel tie",
+                        async () => {
+                          await api(`/api/panel-ties/${tie.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice("Deleted the panel tie.");
+                        },
+                      );
+                    }}
                   />
                   <div className="row-actions">
                     <button className="btn" onClick={() => setLocationForm(selectedLocation)}>Edit</button>
@@ -1035,6 +1085,9 @@ export function AppShell() {
             >
               Add patch panel
             </button>
+            <button className="btn" onClick={() => setPanelTieForm(selectedPanel ? { a_panel_id: selectedPanel.id } : {})}>
+              Tie panels
+            </button>
             {selectedPanel && (
               <>
                 <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
@@ -1097,6 +1150,12 @@ export function AppShell() {
                 {selectedPanel?.connector_type ? ` · Connector: ${selectedPanel.connector_type}` : ""}
               </span>
             )}
+            {selectedPanel && tiesForPanel(panelTies, selectedPanel.id).map((tie) => (
+              <span key={tie.id}>
+                Tied to {tie.a_panel_id === selectedPanel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
+                {" "}through {tie.cable_id}. Assigning a port fills the matching far-end port.
+              </span>
+            ))}
           </div>
           {panelLocationId && panelRack && panelPanel ? (
             <>
@@ -1104,9 +1163,11 @@ export function AppShell() {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3>Port {selectedPort} · {selectedFiber.circuit_id || "Assigned fiber"}</h3>
                   <div className="muted">
-                    {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel}
+                    {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel} · Pos {selectedFiber.origin_patch}
                     {" → "}
-                    {selectedFiber.term_location_name || "Dark / open"}
+                    {selectedFiber.term_location_name
+                      ? `${selectedFiber.term_location_name} · Rack ${selectedFiber.term_rack || "—"} · Panel ${selectedFiber.term_panel || "—"} · Pos ${selectedFiber.term_patch || "—"}`
+                      : "Dark / open"}
                   </div>
                   <div className="muted">
                     Sheath {selectedFiber.cable_id || "none"} · Fiber {selectedFiber.sheath_fiber_number ?? "—"} · {selectedFiber.status}
@@ -1177,6 +1238,9 @@ export function AppShell() {
               <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
                 <button className="btn primary" onClick={() => setPanelForm({ port_count: 24, connector_type: "LC/UPC" })}>
                   Add panel
+                </button>
+                <button className="btn" onClick={() => setPanelTieForm({})}>
+                  Tie panels
                 </button>
               </div>
               <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
@@ -1523,8 +1587,21 @@ export function AppShell() {
           preset={fiberForm}
           locations={locations}
           sheaths={sheaths}
+          panels={patchPanels}
+          panelTies={panelTies}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
+        />
+      )}
+      {panelTieForm && (
+        <PanelTieForm
+          initial={"id" in panelTieForm && panelTieForm.id ? (panelTieForm as PanelTie) : null}
+          preset={panelTieForm}
+          locations={locations}
+          panels={patchPanels}
+          sheaths={sheaths}
+          onCancel={() => setPanelTieForm(null)}
+          onSave={savePanelTie}
         />
       )}
       {locationScreenOpen && selectedLocation && (
@@ -1548,6 +1625,7 @@ export function AppShell() {
             panels={patchPanels}
             splitters={splitters}
             fibers={fibers}
+            panelTies={panelTies}
             onOpenPanel={openPanelMatrix}
             onAddPanel={() => setPanelForm({
               location_id: selectedLocation.id,
@@ -1559,6 +1637,29 @@ export function AppShell() {
               size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
             })}
             onEditSplitter={(splitter) => setSplitterForm(splitter)}
+            onAddTie={() => setPanelTieForm({})}
+            onEditTie={(tie) => setPanelTieForm(tie)}
+            onAssignTie={(tie) => {
+              askConfirm(
+                "Assign spare tied ports?",
+                `This creates spare fiber records for unused ports on ${panelTieLabel(tie)}. Ports or sheath fibers that are already assigned stay unchanged.`,
+                "Assign spare ports",
+                async () => { await assignPanelTie(tie); },
+              );
+            }}
+            onDeleteTie={(tie) => {
+              askConfirm(
+                "Delete this panel tie?",
+                "Fiber records already assigned to those ports stay in place.",
+                "Delete panel tie",
+                async () => {
+                  await api(`/api/panel-ties/${tie.id}`, { method: "DELETE" });
+                  await reload();
+                  setNoticeKind("ok");
+                  setNotice("Deleted the panel tie.");
+                },
+              );
+            }}
           />
         </div>
       )}

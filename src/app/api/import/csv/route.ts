@@ -1,6 +1,6 @@
 import { badRequest, guard, json } from "@/lib/guard";
 import { parseCsv } from "@/lib/csv";
-import { createFiber, fiberExceedsSheath, findLocationByName, findSheathByCableId } from "@/lib/queries";
+import { applyPanelTieToFiber, createFiber, fiberExceedsSheath, findLocationByName, findSheathByCableId } from "@/lib/queries";
 import { parseFiberBody } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -74,13 +74,18 @@ export async function POST(request: Request) {
       errors.push(`Row ${i + 1}: ${parsed.error}`);
       continue;
     }
-    const sizeError = await fiberExceedsSheath(parsed.value.sheath_id, parsed.value.sheath_fiber_number);
+    const tied = await applyPanelTieToFiber(parsed.value);
+    if ("error" in tied) {
+      errors.push(`Row ${i + 1}: ${tied.error}`);
+      continue;
+    }
+    const sizeError = await fiberExceedsSheath(tied.sheath_id, tied.sheath_fiber_number);
     if (sizeError) {
       errors.push(`Row ${i + 1}: ${sizeError}`);
       continue;
     }
     try {
-      const fiber = await createFiber(parsed.value);
+      const fiber = await createFiber(tied);
       created.push(fiber.id);
     } catch {
       errors.push(`Row ${i + 1}: could not save the record`);

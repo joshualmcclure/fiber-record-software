@@ -11,7 +11,7 @@ import {
   type LatLng,
 } from "./types";
 import { asInt, asNumber, asOptionalText, asText } from "./guard";
-import type { FiberInput, LocationInput, PanelInput, PoleInput, SplitterInput } from "./queries";
+import type { FiberInput, LocationInput, PanelInput, PanelTieInput, PoleInput, SplitterInput } from "./queries";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
@@ -202,6 +202,35 @@ export function parsePanelBody(body: Record<string, unknown>): { error: string }
   if (port_count == null || port_count < 1 || port_count > 288) return { error: "Panel size must be between 1 and 288 ports" };
   if (!connector_type) return { error: "Connector type is required" };
   return { value: { location_id, rack, panel, port_count, connector_type, notes: asText(body.notes, 2000) } };
+}
+
+export function parsePanelTieBody(body: Record<string, unknown>): { error: string } | { value: PanelTieInput } {
+  const sheath_id = asInt(body.sheath_id);
+  const a_panel_id = asInt(body.a_panel_id);
+  const b_panel_id = asInt(body.b_panel_id);
+  const a_start_port = asInt(body.a_start_port) ?? 1;
+  const b_start_port = asInt(body.b_start_port) ?? 1;
+  const sheath_start_fiber = asInt(body.sheath_start_fiber) ?? 1;
+  const port_count = asInt(body.port_count);
+  if (sheath_id == null) return { error: "Sheath is required" };
+  if (a_panel_id == null || b_panel_id == null) return { error: "Both patch panels are required" };
+  if (a_start_port < 1 || b_start_port < 1) return { error: "Start ports must be 1 or higher" };
+  if (sheath_start_fiber < 1) return { error: "Start fiber must be 1 or higher" };
+  if (port_count == null || port_count < 1 || port_count > 288) {
+    return { error: "Tied port count must be between 1 and 288" };
+  }
+  return {
+    value: {
+      sheath_id,
+      a_panel_id,
+      b_panel_id,
+      a_start_port,
+      b_start_port,
+      sheath_start_fiber,
+      port_count,
+      notes: asText(body.notes, 2000),
+    },
+  };
 }
 
 export function parseSplitterBody(body: Record<string, unknown>): { error: string } | { value: SplitterInput } {

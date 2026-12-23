@@ -159,6 +159,34 @@ export type PatchPanel = {
   updated_at: string;
 };
 
+export type PanelTie = {
+  id: number;
+  sheath_id: number;
+  cable_id: string;
+  sheath_name: string;
+  fiber_count: number;
+  a_panel_id: number;
+  b_panel_id: number;
+  a_location_id: number;
+  b_location_id: number;
+  a_location_name: string;
+  b_location_name: string;
+  a_rack: string;
+  b_rack: string;
+  a_panel: string;
+  b_panel: string;
+  a_port_count: number;
+  b_port_count: number;
+  a_start_port: number;
+  b_start_port: number;
+  sheath_start_fiber: number;
+  port_count: number;
+  notes: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Splitter = {
   id: number;
   splitter_id: string;
@@ -185,6 +213,7 @@ export type Bootstrap = {
   sheaths: Sheath[];
   fibers: FiberView[];
   panels: PatchPanel[];
+  panelTies: PanelTie[];
   splitters: Splitter[];
   samplePresent: boolean;
 };
