@@ -15,6 +15,7 @@ export const SPLICE_MOUNTS = ["Aerial/Pole", "Vault/Underground", "Pedestal", "H
 export const CABINET_MOUNTS = ["Pad", "Pole", "Wall"] as const;
 
 export const CABLE_SIZES = [6, 12, 24, 48, 72, 96, 144, 288, 432] as const;
+export const ROUTE_DIRECTIONS = ["North", "South", "East", "West", "NE", "NW", "SE", "SW"] as const;
 export const PANEL_SIZES = [6, 12, 24, 48, 72, 96, 144] as const;
 export const CABINET_SIZES = [72, 144, 288, 432, 576, 864] as const;
 export const SPLITTER_SIZES = [
@@ -101,6 +102,7 @@ export type Sheath = {
   cable_id: string;
   name: string;
   fiber_count: number;
+  fiber_counts: number[];
   cable_type: string;
   status: string;
   overlay_color: string;
@@ -159,12 +161,23 @@ export type PatchPanel = {
   updated_at: string;
 };
 
+export type PanelPortFiber = {
+  id: number;
+  panel_id: number;
+  port: number;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_fiber_number: number;
+};
+
 export type PanelTie = {
   id: number;
-  sheath_id: number;
-  cable_id: string;
-  sheath_name: string;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_name: string | null;
   fiber_count: number;
+  fiber_counts: number[];
+  direction: string;
   a_panel_id: number;
   b_panel_id: number;
   a_location_id: number;
@@ -201,6 +214,7 @@ export type Splitter = {
   feeder_sheath_id: number | null;
   feeder_cable_id: string | null;
   feeder_fiber_number: number | null;
+  port_labels: string[];
   notes: string;
   is_sample: boolean;
   created_at: string;
@@ -214,6 +228,7 @@ export type Bootstrap = {
   fibers: FiberView[];
   panels: PatchPanel[];
   panelTies: PanelTie[];
+  panelPortFibers: PanelPortFiber[];
   splitters: Splitter[];
   samplePresent: boolean;
 };

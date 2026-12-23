@@ -1,7 +1,8 @@
 "use client";
 
-import { panelTieLabel, tiesAtLocation, tiesForPanel } from "@/lib/panelTies";
-import type { FiberView, Location, PanelTie, PatchPanel, Splitter } from "@/lib/types";
+import { mappedPortCount, sheathFiberForPort } from "@/lib/panelPortFibers";
+import { panelTieLabel, panelTieRouteLabel, tiesAtLocation, tiesForPanel } from "@/lib/panelTies";
+import type { FiberView, Location, PanelPortFiber, PanelTie, PatchPanel, Splitter } from "@/lib/types";
 
 function padPort(value: string): string {
   return /^\d+$/.test(value) ? value.padStart(2, "0") : value;
@@ -38,15 +39,16 @@ function fiberOnPanel(fiber: FiberView, panel: PatchPanel): string | null {
   return null;
 }
 
-export function panelPorts(panel: PatchPanel, fibers: FiberView[]): { pos: string; occupied: boolean }[] {
-  const occupied = new Set<string>();
+export function panelPorts(panel: PatchPanel, fibers: FiberView[]): { pos: string; occupied: boolean; fiber: FiberView | null }[] {
+  const occupied = new Map<string, FiberView>();
   for (const fiber of fibers) {
     const pos = fiberOnPanel(fiber, panel);
-    if (pos) occupied.add(pos);
+    if (pos) occupied.set(pos, fiber);
   }
   return Array.from({ length: panel.port_count }, (_, index) => {
     const pos = String(index + 1).padStart(2, "0");
-    return { pos, occupied: occupied.has(pos) || occupied.has(String(index + 1)) };
+    const fiber = occupied.get(pos) ?? occupied.get(String(index + 1)) ?? null;
+    return { pos, occupied: Boolean(fiber), fiber };
   });
 }
 
@@ -76,6 +78,7 @@ export function LocationDetail({
   splitters,
   fibers,
   panelTies,
+  panelPortFibers,
   onOpenPanel,
   onAddPanel,
   onAddSplitter,
@@ -90,6 +93,7 @@ export function LocationDetail({
   splitters: Splitter[];
   fibers: FiberView[];
   panelTies: PanelTie[];
+  panelPortFibers: PanelPortFiber[];
   onOpenPanel: (panel: PatchPanel) => void;
   onAddPanel: () => void;
   onAddSplitter: () => void;
@@ -131,10 +135,31 @@ export function LocationDetail({
                         <strong>Panel {panel.panel}</strong>
                         <span>{occupied}/{panel.port_count} ports occupied</span>
                         <span>{panel.connector_type || "LC/UPC"}</span>
+                        <span>
+                          {mappedPortCount(panelPortFibers, panel.id)} ports mapped to sheath fibers
+                        </span>
+                        <span className="panel-fiber-preview">
+                          {ports.slice(0, 8).map((port) => {
+                            const mapped = sheathFiberForPort({
+                              panel,
+                              port: port.pos,
+                              fiber: port.fiber,
+                              maps: panelPortFibers,
+                              ties: panelTies,
+                              panels,
+                            });
+                            return (
+                              <span key={port.pos}>
+                                Pos {port.pos} · {mapped.fiberNumber != null ? `F#${mapped.fiberNumber}` : "F# —"}
+                              </span>
+                            );
+                          })}
+                          {ports.length > 8 && <span>Open panel for every position</span>}
+                        </span>
                         {tiesForPanel(panelTies, panel.id).map((tie) => (
                           <span key={tie.id}>
                             Tied to {tie.a_panel_id === panel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
-                            {" · "}{tie.cable_id}
+                            {" · "}{panelTieRouteLabel(tie)}
                           </span>
                         ))}
                         <span className="mini-ports" aria-hidden="true">
@@ -164,7 +189,7 @@ export function LocationDetail({
             {siteTies.map((tie) => (
               <div key={tie.id} className="inventory-row static">
                 <strong>{panelTieLabel(tie)}</strong>
-                <span>{tie.cable_id} · {tie.port_count} ports tied</span>
+                <span>{panelTieRouteLabel(tie)} · {tie.port_count} ports tied</span>
                 <span>
                   Ports {tie.a_start_port}–{tie.a_start_port + tie.port_count - 1}
                   {" ↔ "}
@@ -208,6 +233,14 @@ export function LocationDetail({
                     ? `Feeder ${splitter.feeder_cable_id} fiber ${splitter.feeder_fiber_number ?? "—"}`
                     : "No feeder sheath"}
                 </span>
+                <div className="splitter-port-list compact">
+                  {(splitter.port_labels?.length ? splitter.port_labels : []).map((label, index) => (
+                    <div key={index} className="splitter-port-view">
+                      <span>Port {index + 1}</span>
+                      <span>{label || "Unlabeled"}</span>
+                    </div>
+                  ))}
+                </div>
                 <button className="btn" type="button" onClick={() => onEditSplitter(splitter)}>Edit</button>
               </div>
             ))}

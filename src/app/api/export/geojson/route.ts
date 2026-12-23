@@ -71,6 +71,7 @@ export async function GET(request: Request) {
             feeder_cable: splitter.feeder_cable_id,
             feeder_fiber: splitter.feeder_fiber_number,
             notes: splitter.notes,
+            port_labels: splitter.port_labels,
           },
         }];
       }),
@@ -86,6 +87,7 @@ export async function GET(request: Request) {
           cable_id: sheath.cable_id,
           name: sheath.name,
           fiber_count: sheath.fiber_count,
+          fiber_counts: sheath.fiber_counts,
           cable_type: sheath.cable_type,
           status: sheath.status,
           overlay_color: sheath.overlay_color,

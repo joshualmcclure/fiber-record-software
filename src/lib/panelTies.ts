@@ -1,3 +1,4 @@
+import { formatFiberCounts } from "./fiberCounts";
 import type { FiberView, PanelTie, PatchPanel } from "./types";
 
 export function padPort(value: number | string): string {
@@ -23,6 +24,38 @@ export function panelTieLabel(tie: PanelTie): string {
   return `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel} ↔ ${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}`;
 }
 
+export function panelTieRouteLabel(tie: PanelTie): string {
+  const parts = [formatFiberCounts(tie.fiber_counts?.length ? tie.fiber_counts : [tie.fiber_count], tie.fiber_count)];
+  if (tie.direction) parts.push(tie.direction);
+  parts.push(tie.cable_id ? tie.cable_id : "No map route");
+  return parts.join(" · ");
+}
+
+export function tieForFiber(
+  ties: PanelTie[],
+  panels: PatchPanel[],
+  fiber: FiberView,
+): PanelTie | null {
+  const origin = tiedEndForPort(
+    ties,
+    panels,
+    fiber.origin_location_id,
+    fiber.origin_rack,
+    fiber.origin_panel,
+    fiber.origin_patch,
+  );
+  if (origin) return origin.tie;
+  if (fiber.term_location_id == null || !fiber.term_rack || !fiber.term_panel || !fiber.term_patch) return null;
+  return tiedEndForPort(
+    ties,
+    panels,
+    fiber.term_location_id,
+    fiber.term_rack,
+    fiber.term_panel,
+    fiber.term_patch,
+  )?.tie ?? null;
+}
+
 export type TiedEnd = {
   tie: PanelTie;
   nearPanelId: number;
@@ -32,9 +65,11 @@ export type TiedEnd = {
   farRack: string;
   farPanel: string;
   farPatch: string;
-  sheathId: number;
-  cableId: string;
+  sheathId: number | null;
+  cableId: string | null;
   fiberNumber: number;
+  fiberCount: number;
+  direction: string;
 };
 
 export function tiedEndForPort(
@@ -69,6 +104,8 @@ export function tiedEndForPort(
       sheathId: tie.sheath_id,
       cableId: tie.cable_id,
       fiberNumber: tie.sheath_start_fiber + offset,
+      fiberCount: tie.fiber_count,
+      direction: tie.direction,
     };
   }
   return null;

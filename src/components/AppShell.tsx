@@ -3,9 +3,11 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
-import { FiberForm, LocationForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
-import { panelTieLabel, tiesForPanel } from "@/lib/panelTies";
+import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { formatFiberCounts } from "@/lib/fiberCounts";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
 import { api, downloadUrl } from "@/lib/client";
@@ -152,6 +154,7 @@ export function AppShell() {
   const [fiberForm, setFiberForm] = useState<FiberView | Partial<FiberView> | null>(null);
   const [panelForm, setPanelForm] = useState<Partial<PatchPanel> | null>(null);
   const [panelTieForm, setPanelTieForm] = useState<PanelTie | Partial<PanelTie> | null>(null);
+  const [panelFiberBatch, setPanelFiberBatch] = useState<PatchPanel | null>(null);
   const [splitterForm, setSplitterForm] = useState<Partial<Splitter> | null>(null);
   const [panelLocationId, setPanelLocationId] = useState("");
   const [panelRack, setPanelRack] = useState("");
@@ -186,6 +189,7 @@ export function AppShell() {
   const sheaths = useMemo(() => data?.sheaths ?? [], [data]);
   const patchPanels = useMemo(() => data?.panels ?? [], [data]);
   const panelTies = useMemo(() => data?.panelTies ?? [], [data]);
+  const panelPortFibers = useMemo(() => data?.panelPortFibers ?? [], [data]);
   const splitters = useMemo(() => data?.splitters ?? [], [data]);
   const filtered = useMemo(
     () => fibers.filter((fiber) => matchesFilters(fiber, filters, locations, splitters)),
@@ -217,7 +221,7 @@ export function AppShell() {
   );
   const visibleSheaths = sheaths.filter((sheath) =>
     !plantNeedle ||
-    [sheath.cable_id, sheath.name, sheath.fiber_count, sheath.cable_type, sheath.status, sheath.notes]
+    [sheath.cable_id, sheath.name, sheath.fiber_count, sheath.fiber_counts?.join(" "), sheath.cable_type, sheath.status, sheath.notes]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
@@ -372,8 +376,8 @@ export function AppShell() {
     setNoticeKind("ok");
     setNotice(
       result.created
-        ? `Assigned ${result.created} tied port${result.created === 1 ? "" : "s"} on ${tie.cable_id}.`
-        : `No spare tied ports were available on ${tie.cable_id}.`,
+        ? `Assigned ${result.created} tied port${result.created === 1 ? "" : "s"} on ${panelTieRouteLabel(tie)}.`
+        : `No spare tied ports were available on ${panelTieRouteLabel(tie)}.`,
     );
   }
 
@@ -713,6 +717,9 @@ export function AppShell() {
                     {" → "}
                     {selectedFiber.term_location_name || "Dark / open"}
                   </div>
+                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+                  )}
                   <PathDistanceReadout
                     route={routeForSheath(sheathForFiber(selectedFiber))}
                     cableId={selectedFiber.cable_id}
@@ -730,7 +737,7 @@ export function AppShell() {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3>{selectedSheath.cable_id}</h3>
                   <div className="muted">{selectedSheath.name}</div>
-                  <p>{selectedSheath.fiber_count} fibers · {selectedSheath.cable_type} · {selectedSheath.status}</p>
+                  <p>{formatFiberCounts(selectedSheath.fiber_counts?.length ? selectedSheath.fiber_counts : [selectedSheath.fiber_count])} · {selectedSheath.cable_type} · {selectedSheath.status}</p>
                   <div className="muted">
                     Utilization: {fibers.filter((fiber) => fiber.sheath_id === selectedSheath.id).length} / {selectedSheath.fiber_count} fibers assigned
                     {" · "}
@@ -821,6 +828,7 @@ export function AppShell() {
                     splitters={splitters}
                     fibers={fibers}
                     panelTies={panelTies}
+                    panelPortFibers={panelPortFibers}
                     onOpenPanel={openPanelMatrix}
                     onAddPanel={() => setPanelForm({
                       location_id: selectedLocation.id,
@@ -965,6 +973,9 @@ export function AppShell() {
                 {" → "}
                 {selectedFiber.term_location_name || "Dark / open"}
               </div>
+              {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+              )}
               <PathDistanceReadout
                 route={sheathForFiber(selectedFiber)?.route}
                 cableId={selectedFiber.cable_id}
@@ -1028,6 +1039,9 @@ export function AppShell() {
                     </td>
                     <td>
                       <div>{fiber.cable_id || "No sheath"}</div>
+                      {tieForFiber(panelTies, patchPanels, fiber) && (
+                        <div className="muted">{panelTieRouteLabel(tieForFiber(panelTies, patchPanels, fiber)!)}</div>
+                      )}
                       <FiberColor fiberNumber={fiber.sheath_fiber_number} />
                     </td>
                     <td>
@@ -1088,6 +1102,11 @@ export function AppShell() {
             <button className="btn" onClick={() => setPanelTieForm(selectedPanel ? { a_panel_id: selectedPanel.id } : {})}>
               Tie panels
             </button>
+            {selectedPanel && (
+              <button className="btn" onClick={() => setPanelFiberBatch(selectedPanel)}>
+                Batch set fibers
+              </button>
+            )}
             {selectedPanel && (
               <>
                 <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
@@ -1153,7 +1172,7 @@ export function AppShell() {
             {selectedPanel && tiesForPanel(panelTies, selectedPanel.id).map((tie) => (
               <span key={tie.id}>
                 Tied to {tie.a_panel_id === selectedPanel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
-                {" "}through {tie.cable_id}. Assigning a port fills the matching far-end port.
+                {" "}· {panelTieRouteLabel(tie)}. Assigning a port fills the matching far-end port.
               </span>
             ))}
           </div>
@@ -1172,6 +1191,9 @@ export function AppShell() {
                   <div className="muted">
                     Sheath {selectedFiber.cable_id || "none"} · Fiber {selectedFiber.sheath_fiber_number ?? "—"} · {selectedFiber.status}
                   </div>
+                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+                  )}
                   <PathDistanceReadout
                     route={sheathForFiber(selectedFiber)?.route}
                     cableId={selectedFiber.cable_id}
@@ -1211,7 +1233,25 @@ export function AppShell() {
                       }
                     }}
                   >
-                    <div className="pos">{port.pos}</div>
+                    <div className="pos">Pos {port.pos}</div>
+                    {(() => {
+                      const mapped = sheathFiberForPort({
+                        panel: selectedPanel,
+                        port: port.pos,
+                        fiber: port.fiber,
+                        maps: panelPortFibers,
+                        ties: panelTies,
+                        panels: patchPanels,
+                      });
+                      return mapped.fiberNumber != null ? (
+                        <div className="port-fiber">
+                          <FiberColor fiberNumber={mapped.fiberNumber} />
+                          <span>F#{mapped.fiberNumber}</span>
+                        </div>
+                      ) : (
+                        <div className="meta">F# —</div>
+                      );
+                    })()}
                     <div className="meta">{port.fiber ? `${port.fiber.circuit_id || "Assigned"} · ${port.fiber.status}` : "Spare"}</div>
                   </button>
                 ))}
@@ -1451,6 +1491,14 @@ export function AppShell() {
                 {splitter.feeder_cable_id && (
                   <div className="muted">Feeder {splitter.feeder_cable_id} fiber {splitter.feeder_fiber_number ?? "—"}</div>
                 )}
+                <div className="splitter-port-list compact">
+                  {(splitter.port_labels ?? []).map((label, index) => (
+                    <div key={index} className="splitter-port-view">
+                      <span>Port {index + 1}</span>
+                      <span>{label || "Unlabeled"}</span>
+                    </div>
+                  ))}
+                </div>
                 <div className="row-actions">
                   <button className="btn" onClick={() => { selectLocation(splitter.host_location_id); setTab("map"); }}>Map</button>
                   <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
@@ -1482,7 +1530,7 @@ export function AppShell() {
               <div className="card" key={sheath.id}>
                 <h3>{sheath.cable_id}</h3>
                 <div className="muted">{sheath.name}</div>
-                <p>{sheath.fiber_count} fibers · {sheath.cable_type} · {sheath.status}</p>
+                <p>{formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · {sheath.cable_type} · {sheath.status}</p>
                 <div className="muted">
                   Utilization: {fibers.filter((fiber) => fiber.sheath_id === sheath.id).length} / {sheath.fiber_count} assigned
                 </div>
@@ -1589,8 +1637,24 @@ export function AppShell() {
           sheaths={sheaths}
           panels={patchPanels}
           panelTies={panelTies}
+          panelPortFibers={panelPortFibers}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
+        />
+      )}
+      {panelFiberBatch && (
+        <PanelFiberBatchForm
+          panel={panelFiberBatch}
+          sheaths={sheaths}
+          maps={panelPortFibers}
+          onCancel={() => setPanelFiberBatch(null)}
+          onSave={async (value) => {
+            await api(`/api/panels/${panelFiberBatch.id}/port-fibers`, { method: "PUT", body: JSON.stringify(value) });
+            setPanelFiberBatch(null);
+            await reload();
+            setNoticeKind("ok");
+            setNotice(`Saved sheath fiber numbers for ${panelFiberBatch.rack}/${panelFiberBatch.panel}.`);
+          }}
         />
       )}
       {panelTieForm && (
@@ -1626,6 +1690,7 @@ export function AppShell() {
             splitters={splitters}
             fibers={fibers}
             panelTies={panelTies}
+            panelPortFibers={panelPortFibers}
             onOpenPanel={openPanelMatrix}
             onAddPanel={() => setPanelForm({
               location_id: selectedLocation.id,

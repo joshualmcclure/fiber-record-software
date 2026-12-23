@@ -11,6 +11,8 @@ import {
   type LatLng,
 } from "./types";
 import { asInt, asNumber, asOptionalText, asText } from "./guard";
+import { normalizeFiberCounts, totalFiberCount } from "./fiberCounts";
+import { normalizePortLabels, splitterOutputCount } from "./splitterPorts";
 import type { FiberInput, LocationInput, PanelInput, PanelTieInput, PoleInput, SplitterInput } from "./queries";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -106,7 +108,8 @@ export function parseRoute(value: unknown): LatLng[] | { error: string } {
 export function parseSheathBody(body: Record<string, unknown>) {
   const cable_id = asText(body.cable_id, 80);
   const name = asText(body.name, 160);
-  const fiber_count = asInt(body.fiber_count);
+  const fiber_counts = normalizeFiberCounts(body.fiber_counts, asInt(body.fiber_count) ?? 0);
+  const fiber_count = totalFiberCount(fiber_counts);
   const cable_type = asText(body.cable_type, 40);
   const status = asText(body.status, 40) || "Active";
   const overlay_color = asText(body.overlay_color, 16) || "#3dd6c6";
@@ -117,7 +120,8 @@ export function parseSheathBody(body: Record<string, unknown>) {
   const pole_ids = parsePoleIds(body.pole_ids ?? []);
   if (!cable_id) return { error: "Cable / sheath ID is required" };
   if (!name) return { error: "Sheath name is required" };
-  if (fiber_count == null || fiber_count < 1 || fiber_count > 864) return { error: "Fiber count must be between 1 and 864" };
+  if (fiber_counts.some((count) => count < 1 || count > 864)) return { error: "Each fiber count must be between 1 and 864" };
+  if (fiber_count < 1 || fiber_count > 3456) return { error: "Total fiber count must be between 1 and 3456" };
   if (!SHEATH_STATUSES.includes(status as (typeof SHEATH_STATUSES)[number])) return { error: "Sheath status is invalid" };
   if (!HEX.test(overlay_color)) return { error: "Overlay color must be a hex value" };
   if ("error" in route) return route;
@@ -127,6 +131,7 @@ export function parseSheathBody(body: Record<string, unknown>) {
       cable_id,
       name,
       fiber_count,
+      fiber_counts,
       cable_type: cable_type || "SMF OS2",
       status,
       overlay_color,
@@ -205,20 +210,30 @@ export function parsePanelBody(body: Record<string, unknown>): { error: string }
 }
 
 export function parsePanelTieBody(body: Record<string, unknown>): { error: string } | { value: PanelTieInput } {
-  const sheath_id = asInt(body.sheath_id);
+  const sheath_id = body.sheath_id == null || body.sheath_id === "" ? null : asInt(body.sheath_id);
   const a_panel_id = asInt(body.a_panel_id);
   const b_panel_id = asInt(body.b_panel_id);
   const a_start_port = asInt(body.a_start_port) ?? 1;
   const b_start_port = asInt(body.b_start_port) ?? 1;
   const sheath_start_fiber = asInt(body.sheath_start_fiber) ?? 1;
   const port_count = asInt(body.port_count);
-  if (sheath_id == null) return { error: "Sheath is required" };
+  const fiber_counts = normalizeFiberCounts(body.fiber_counts, asInt(body.fiber_count) ?? 0);
+  const fiber_count = totalFiberCount(fiber_counts);
+  const direction = asText(body.direction, 120);
+  if (body.sheath_id != null && body.sheath_id !== "" && sheath_id == null) return { error: "Sheath is invalid" };
   if (a_panel_id == null || b_panel_id == null) return { error: "Both patch panels are required" };
   if (a_start_port < 1 || b_start_port < 1) return { error: "Start ports must be 1 or higher" };
   if (sheath_start_fiber < 1) return { error: "Start fiber must be 1 or higher" };
   if (port_count == null || port_count < 1 || port_count > 288) {
     return { error: "Tied port count must be between 1 and 288" };
   }
+  if (fiber_counts.some((count) => count < 1 || count > 864)) {
+    return { error: "Each fiber count must be between 1 and 864" };
+  }
+  if (fiber_count < 1 || fiber_count > 3456) {
+    return { error: "Total fiber count must be between 1 and 3456" };
+  }
+  if (!direction) return { error: "Route direction is required" };
   return {
     value: {
       sheath_id,
@@ -228,6 +243,9 @@ export function parsePanelTieBody(body: Record<string, unknown>): { error: strin
       b_start_port,
       sheath_start_fiber,
       port_count,
+      fiber_count,
+      fiber_counts,
+      direction,
       notes: asText(body.notes, 2000),
     },
   };
@@ -242,6 +260,7 @@ export function parseSplitterBody(body: Record<string, unknown>): { error: strin
   if (!SPLITTER_SIZES.includes(size as (typeof SPLITTER_SIZES)[number]) && !/^\d+x\d+$/.test(size)) {
     return { error: "PON splitter size must be a ratio such as 1x32" };
   }
+  if (splitterOutputCount(size) < 1) return { error: "PON splitter size must include an output port count" };
   if (host_location_id == null) return { error: "Host location is required" };
   const feeder_sheath_id = body.feeder_sheath_id == null || body.feeder_sheath_id === "" ? null : asInt(body.feeder_sheath_id);
   const feeder_fiber_number =
@@ -260,6 +279,7 @@ export function parseSplitterBody(body: Record<string, unknown>): { error: strin
       slot: asText(body.slot, 40),
       feeder_sheath_id,
       feeder_fiber_number,
+      port_labels: normalizePortLabels(body.port_labels, size),
       notes: asText(body.notes, 2000),
     },
   };

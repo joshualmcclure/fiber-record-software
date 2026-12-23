@@ -1,4 +1,5 @@
 import { guard } from "@/lib/guard";
+import { formatFiberCounts } from "@/lib/fiberCounts";
 import { listLocations, listPoles, listSheaths, listSplitters } from "@/lib/queries";
 import { xmlEscape } from "@/lib/xml";
 
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
     .map(
       (sheath) => `    <Placemark>
       <name>${xmlEscape(sheath.cable_id)}</name>
-      <description>${xmlEscape(`${sheath.name} · ${sheath.fiber_count} fibers · ${sheath.status}`)}</description>
+      <description>${xmlEscape(`${sheath.name} · ${formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · ${sheath.status}`)}</description>
       <styleUrl>#sheath-${sheath.id}</styleUrl>
       <LineString><coordinates>${sheath.route
         .map(([lat, lng]) => `${lng},${lat},0`)
@@ -82,7 +83,7 @@ ${splitters
     if (!host) return "";
     return `    <Placemark>
       <name>${xmlEscape(`${splitter.splitter_id} ${splitter.size}`)}</name>
-      <description>${xmlEscape(`${splitter.size} PON splitter in ${splitter.host_location_name}`)}</description>
+      <description>${xmlEscape(`${splitter.size} PON splitter in ${splitter.host_location_name}${(splitter.port_labels ?? []).some(Boolean) ? ` · ${(splitter.port_labels ?? []).map((label, index) => (label ? `${index + 1}: ${label}` : "")).filter(Boolean).join("; ")}` : ""}`)}</description>
       <Point><coordinates>${host.longitude},${host.latitude},0</coordinates></Point>
     </Placemark>`;
   })
