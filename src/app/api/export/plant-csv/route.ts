@@ -125,7 +125,7 @@ export async function GET(request: Request) {
       splitter.splitter_id,
       "",
       splitter.splitter_id,
-      "Splitter",
+      "PON Splitter",
       "",
       "",
       "",

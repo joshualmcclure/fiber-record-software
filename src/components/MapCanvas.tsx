@@ -396,10 +396,10 @@ export function MapCanvas({
               {location.mount_type && <div>Mount: {location.mount_type}</div>}
               {location.pole_number && <div>Pole {location.pole_number}</div>}
               {location.capacity != null && <div>Capacity: {location.capacity}</div>}
-              {location.splitter_slots != null && <div>Splitter slots: {location.splitter_slots}</div>}
+              {location.splitter_slots != null && <div>PON splitter slots: {location.splitter_slots}</div>}
               {hosted.length > 0 && (
                 <div>
-                  Splitters: {hosted.map((splitter) => `${splitter.splitter_id} ${splitter.size}`).join(", ")}
+                  PON splitters: {hosted.map((splitter) => `${splitter.splitter_id} ${splitter.size}`).join(", ")}
                 </div>
               )}
               <div>{location.address}</div>

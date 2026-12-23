@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   const body = await readJson(request);
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseSplitterBody(body);
-  if ("error" in parsed) return badRequest(parsed.error ?? "Invalid splitter");
+  if ("error" in parsed) return badRequest(parsed.error ?? "Invalid PON splitter");
   const sizeError = await fiberExceedsSheath(parsed.value.feeder_sheath_id, parsed.value.feeder_fiber_number);
   if (sizeError) return badRequest(sizeError);
   try {
@@ -24,8 +24,8 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message.toLowerCase().includes("unique") || message.toLowerCase().includes("duplicate")) {
-      return badRequest("That splitter ID already exists");
+      return badRequest("That PON splitter ID already exists");
     }
-    return badRequest("Could not save the splitter. Check that the host location still exists.");
+    return badRequest("Could not save the PON splitter. Check that the host location still exists.");
   }
 }

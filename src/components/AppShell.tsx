@@ -480,7 +480,7 @@ export function AppShell() {
           <div className="brand-mark" />
           <div>
             <h1>Fiber Record</h1>
-            <p>Terminations, poles, splice cases, cabinets, splitters, and route overlays</p>
+            <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
           </div>
         </div>
         <nav className="tabs">
@@ -502,7 +502,7 @@ export function AppShell() {
         <span className="stat"><strong>{stats.poles}</strong>poles</span>
         <span className="stat"><strong>{stats.sheaths}</strong>sheaths</span>
         <span className="stat"><strong>{stats.fibers}</strong>fiber records</span>
-        <span className="stat"><strong>{stats.splitters}</strong>splitters</span>
+        <span className="stat"><strong>{stats.splitters}</strong>PON splitters</span>
         <span className="stat"><strong>{stats.active}</strong>active</span>
         <span className="stat"><strong>{stats.spare}</strong>spare</span>
         <span className="stat"><strong>{stats.fault}</strong>fault</span>
@@ -660,7 +660,7 @@ export function AppShell() {
               </div>
               <label className="field" style={{ margin: "10px 0" }}>
                 Search
-                <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, case, cabinet, splitter, cable…" />
+                <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, case, cabinet, PON splitter, cable…" />
               </label>
               {selectedFiber && (
                 <div className="card" style={{ marginBottom: 12 }}>
@@ -757,7 +757,7 @@ export function AppShell() {
                   {selectedLocation.mount_type && <div className="muted">Mount: {selectedLocation.mount_type}</div>}
                   {selectedLocation.pole_number && <div className="muted">Pole {selectedLocation.pole_number}</div>}
                   {selectedLocation.capacity != null && <div className="muted">Capacity: {selectedLocation.capacity} ports / fibers</div>}
-                  {selectedLocation.splitter_slots != null && <div className="muted">Splitter slots: {selectedLocation.splitter_slots}</div>}
+                  {selectedLocation.splitter_slots != null && <div className="muted">PON splitter slots: {selectedLocation.splitter_slots}</div>}
                   <p>{selectedLocation.address}</p>
                   <p>{selectedLocation.notes}</p>
                   <div className="muted">
@@ -767,9 +767,9 @@ export function AppShell() {
                     {sheaths.filter((sheath) => sheath.from_location_id === selectedLocation.id || sheath.to_location_id === selectedLocation.id).length} routes start or end here
                   </div>
                   <div className="host-splitters">
-                    <div className="muted">Splitters in this {selectedLocation.site_type.toLowerCase()}</div>
+                    <div className="muted">PON splitters in this {selectedLocation.site_type.toLowerCase()}</div>
                     {splitters.filter((splitter) => splitter.host_location_id === selectedLocation.id).length === 0 && (
-                      <div className="muted">No splitters placed here yet.</div>
+                      <div className="muted">No PON splitters placed here yet.</div>
                     )}
                     {splitters.filter((splitter) => splitter.host_location_id === selectedLocation.id).map((splitter) => (
                       <div key={splitter.id} className="splitter-row">
@@ -786,14 +786,14 @@ export function AppShell() {
                             className="btn danger"
                             onClick={async () => {
                               askConfirm(
-                                `Delete splitter ${splitter.splitter_id}?`,
-                                "This removes the splitter from its host site.",
-                                "Delete splitter",
+                                `Delete PON splitter ${splitter.splitter_id}?`,
+                                "This removes the PON splitter from its host site.",
+                                "Delete PON splitter",
                                 async () => {
                                   await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
                                   await reload();
                                   setNoticeKind("ok");
-                                  setNotice(`Deleted splitter ${splitter.splitter_id}.`);
+                                  setNotice(`Deleted PON splitter ${splitter.splitter_id}.`);
                                 },
                               );
                             }}
@@ -806,14 +806,14 @@ export function AppShell() {
                   </div>
                   <div className="row-actions">
                     <button className="btn" onClick={() => setLocationForm(selectedLocation)}>Edit</button>
-                    <button className="btn" onClick={() => setSplitterForm({ host_location_id: selectedLocation.id, size: "1x8" })}>Add splitter</button>
+                    <button className="btn" onClick={() => setSplitterForm({ host_location_id: selectedLocation.id, size: "1x8" })}>Add PON splitter</button>
                     <button
                       className="btn danger"
                       onClick={async () => {
                         askConfirm(
                           "Delete this location?",
                           selectedLocation.is_sample
-                            ? "Sample fiber records, panels, and splitters at this site will also be removed. Records you added yourself stay in place."
+                            ? "Sample fiber records, panels, and PON splitters at this site will also be removed. Records you added yourself stay in place."
                             : "Fiber records at this site must be reassigned or deleted first.",
                           "Delete location",
                           async () => {
@@ -930,7 +930,7 @@ export function AppShell() {
             </div>
           )}
           <div className="filter-grid">
-            <label className="field">Search<input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, splitter, cable…" /></label>
+            <label className="field">Search<input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, PON splitter, cable…" /></label>
             <label className="field">Location
               <select value={filters.locationId} onChange={(e) => setFilters({ ...filters, locationId: e.target.value })}>
                 <option value="">All locations</option>
@@ -1236,7 +1236,7 @@ export function AppShell() {
             <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>
             <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
             <button className="btn primary" onClick={() => setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 })}>Add Fiber Cabinet</button>
-            <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add Splitter</button>
+            <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add PON Splitter</button>
             <button className="btn" onClick={() => setLocationForm({ site_type: "Building" })}>Add location</button>
             <button className="btn" onClick={() => { setTab("map"); setMode("draw"); setDraftRoute([]); setDraftPoleIds([]); }}>Draw sheath on map</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/plant-csv")}>Export plant CSV</button>
@@ -1248,7 +1248,7 @@ export function AppShell() {
                 onClick={() =>
                   askConfirm(
                     "Clear sample data?",
-                    "This deletes the sample Harborview locations, poles, sheaths, panels, splitters, and fiber records. Records you added yourself stay in place.",
+                    "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
                     "Clear sample data",
                     async () => {
                       await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
@@ -1285,8 +1285,8 @@ export function AppShell() {
             )}
           </div>
           <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
-            Search poles, splice cases, cabinets, splitters, and sites
-            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Pole number, case ID, cabinet ID, splitter ID…" />
+            Search poles, splice cases, cabinets, PON splitters, and sites
+            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Pole number, case ID, cabinet ID, PON splitter ID…" />
           </label>
           <h2>Poles</h2>
           <div className="cards">
@@ -1330,10 +1330,10 @@ export function AppShell() {
                 {location.mount_type && <div className="muted">Mount: {location.mount_type}</div>}
                 {location.pole_number && <div className="muted">Pole {location.pole_number}</div>}
                 {location.capacity != null && <div className="muted">Capacity: {location.capacity} ports / fibers</div>}
-                {location.splitter_slots != null && <div className="muted">Splitter slots: {location.splitter_slots}</div>}
+                {location.splitter_slots != null && <div className="muted">PON splitter slots: {location.splitter_slots}</div>}
                 {splitters.filter((splitter) => splitter.host_location_id === location.id).length > 0 && (
                   <div className="muted">
-                    Splitters: {splitters.filter((splitter) => splitter.host_location_id === location.id).map((splitter) => `${splitter.splitter_id} ${splitter.size}`).join(", ")}
+                    PON splitters: {splitters.filter((splitter) => splitter.host_location_id === location.id).map((splitter) => `${splitter.splitter_id} ${splitter.size}`).join(", ")}
                   </div>
                 )}
                 <p>{location.address}</p>
@@ -1341,14 +1341,14 @@ export function AppShell() {
                 <div className="row-actions">
                   <button className="btn" onClick={() => { selectLocation(location.id); setTab("map"); }}>Map</button>
                   <button className="btn" onClick={() => setLocationForm(location)}>Edit</button>
-                  <button className="btn" onClick={() => setSplitterForm({ host_location_id: location.id, size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8" })}>Add splitter</button>
+                  <button className="btn" onClick={() => setSplitterForm({ host_location_id: location.id, size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8" })}>Add PON splitter</button>
                   <button
                     className="btn danger"
                     onClick={async () => {
                       askConfirm(
                         "Delete this location?",
                         location.is_sample
-                          ? "Sample fiber records, panels, and splitters at this site will also be removed. Records you added yourself stay in place."
+                          ? "Sample fiber records, panels, and PON splitters at this site will also be removed. Records you added yourself stay in place."
                           : "Fiber records at this site must be reassigned or deleted first.",
                         "Delete location",
                         async () => {
@@ -1366,12 +1366,12 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>Optical splitters</h2>
+          <h2 style={{ marginTop: 24 }}>PON Splitters</h2>
           <div className="cards">
             {visibleSplitters.map((splitter) => (
               <div className="card" key={splitter.id}>
                 <h3>{splitter.splitter_id}</h3>
-                <div className="muted">{splitter.name || "Unnamed splitter"} · {splitter.size}</div>
+                <div className="muted">{splitter.name || "Unnamed PON splitter"} · {splitter.size}</div>
                 <p>{splitter.host_site_type} · {splitter.host_location_name}</p>
                 <div className="muted">
                   Rack {splitter.rack || "—"} · Panel {splitter.panel || "—"} · Slot {splitter.slot || "—"}
@@ -1386,14 +1386,14 @@ export function AppShell() {
                     className="btn danger"
                     onClick={async () => {
                       askConfirm(
-                        `Delete splitter ${splitter.splitter_id}?`,
-                        "This removes the splitter from its host site.",
-                        "Delete splitter",
+                        `Delete PON splitter ${splitter.splitter_id}?`,
+                        "This removes the PON splitter from its host site.",
+                        "Delete PON splitter",
                         async () => {
                           await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
                           await reload();
                           setNoticeKind("ok");
-                          setNotice(`Deleted splitter ${splitter.splitter_id}.`);
+                          setNotice(`Deleted PON splitter ${splitter.splitter_id}.`);
                         },
                       );
                     }}

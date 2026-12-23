@@ -478,12 +478,12 @@ export function LocationForm({
                     unit="ports"
                   />
                   <label className="field">
-                    Splitter slots
+                    PON splitter slots
                     <input
                       value={form.splitter_slots}
                       onChange={(e) => setForm({ ...form, splitter_slots: e.target.value })}
                       inputMode="numeric"
-                      placeholder="Splitter capacity"
+                      placeholder="PON splitter capacity"
                     />
                   </label>
                 </>
@@ -811,18 +811,18 @@ export function SplitterForm({
               feeder_fiber_number: form.feeder_fiber_number ? Number(form.feeder_fiber_number) : null,
             });
           } catch (err) {
-            setError(err instanceof Error ? err.message : "Could not save splitter");
+            setError(err instanceof Error ? err.message : "Could not save PON splitter");
           } finally {
             setSaving(false);
           }
         }}
       >
-        <h2>{initial?.id ? `Edit splitter ${initial.splitter_id ?? ""}` : "New optical splitter"}</h2>
+        <h2>{initial?.id ? `Edit PON Splitter ${initial.splitter_id ?? ""}` : "New PON Splitter"}</h2>
         <div className="form-grid">
-          <label className="field">Splitter ID<input value={form.splitter_id} onChange={(e) => setForm({ ...form, splitter_id: e.target.value })} required placeholder="SPL-01" /></label>
+          <label className="field">PON splitter ID<input value={form.splitter_id} onChange={(e) => setForm({ ...form, splitter_id: e.target.value })} required placeholder="SPL-01" /></label>
           <label className="field">Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
           <div className="field" style={{ gridColumn: "1 / -1" }}>
-            Splitter size / ratio
+            PON splitter size / ratio
             <div className="size-presets">
               {SPLITTER_SIZES.map((size) => (
                 <button
@@ -885,7 +885,7 @@ export function SplitterForm({
         </div>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">
-          <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save splitter"}</button>
+          <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save PON splitter"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
         </div>
       </form>

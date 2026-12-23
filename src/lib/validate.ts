@@ -41,7 +41,7 @@ export function parseLocationBody(body: Record<string, unknown>): { error: strin
     return { error: "Fiber cabinet mount type is invalid" };
   }
   if (capacity != null && (capacity < 1 || capacity > 10000)) return { error: "Capacity is invalid" };
-  if (splitter_slots != null && (splitter_slots < 0 || splitter_slots > 256)) return { error: "Splitter slots are invalid" };
+  if (splitter_slots != null && (splitter_slots < 0 || splitter_slots > 256)) return { error: "PON splitter slots are invalid" };
   return {
     value: {
       name,
@@ -208,10 +208,10 @@ export function parseSplitterBody(body: Record<string, unknown>): { error: strin
   const splitter_id = asText(body.splitter_id, 80);
   const size = asText(body.size, 20);
   const host_location_id = asInt(body.host_location_id);
-  if (!splitter_id) return { error: "Splitter ID is required" };
-  if (!size) return { error: "Splitter size is required" };
+  if (!splitter_id) return { error: "PON splitter ID is required" };
+  if (!size) return { error: "PON splitter size is required" };
   if (!SPLITTER_SIZES.includes(size as (typeof SPLITTER_SIZES)[number]) && !/^\d+x\d+$/.test(size)) {
-    return { error: "Splitter size must be a ratio such as 1x32" };
+    return { error: "PON splitter size must be a ratio such as 1x32" };
   }
   if (host_location_id == null) return { error: "Host location is required" };
   const feeder_sheath_id = body.feeder_sheath_id == null || body.feeder_sheath_id === "" ? null : asInt(body.feeder_sheath_id);

@@ -706,10 +706,12 @@ export async function reseedSampleData(): Promise<void> {
   const osp = await readFile("migrations/003_osp.sql", "utf8");
   const sizes = await readFile("migrations/004_sizes_splitters.sql", "utf8");
   const connectors = await readFile("migrations/005_panel_connector.sql", "utf8");
+  const ponLabels = await readFile("migrations/006_pon_splitter_labels.sql", "utf8");
   await execSql(seed);
   await execSql(osp);
   await execSql(sizes);
   await execSql(connectors);
+  await execSql(ponLabels);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(

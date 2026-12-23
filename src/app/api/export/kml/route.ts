@@ -75,14 +75,14 @@ ${poleMarks}
 ${placemarks}
     </Folder>
     <Folder>
-      <name>Splitters</name>
+      <name>PON Splitters</name>
 ${splitters
   .map((splitter) => {
     const host = locationById.get(splitter.host_location_id);
     if (!host) return "";
     return `    <Placemark>
       <name>${xmlEscape(`${splitter.splitter_id} ${splitter.size}`)}</name>
-      <description>${xmlEscape(`${splitter.size} splitter in ${splitter.host_location_name}`)}</description>
+      <description>${xmlEscape(`${splitter.size} PON splitter in ${splitter.host_location_name}`)}</description>
       <Point><coordinates>${host.longitude},${host.latitude},0</coordinates></Point>
     </Placemark>`;
   })

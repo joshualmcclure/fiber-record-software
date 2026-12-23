@@ -10,13 +10,13 @@ Each fiber record stores where the fiber leaves from and where it terminates:
 - Sheath / cable ID and sheath fiber number, with the TIA-598 fiber and buffer-tube colors
 - Fiber type, connector, circuit / customer ID, status, and notes
 
-The map shows termination sites, numbered poles, splice cases, fiber cabinets, optical splitters, and multi-point fiber routes. Street, satellite, hybrid, and dark layers work without a map API key. Plant layers can hide poles, splice cases, cabinets, central offices / POPs, or buildings.
+The map shows termination sites, numbered poles, splice cases, fiber cabinets, PON splitters, and multi-point fiber routes. Street, satellite, hybrid, and dark layers work without a map API key. Plant layers can hide poles, splice cases, cabinets, central offices / POPs, or buildings.
 
 Add or edit a location, splice case, fiber cabinet, or pole from the form with latitude and longitude, a pasted `lat, lng` pair, or a street address. **Look up address** resolves the address through OpenStreetMap and places the pin. Saving with only an address looks it up automatically. Tapping the map is optional.
 
 Outside plant records include pole numbers, splice case IDs and mount types, and fiber cabinet IDs. Aerial routes can snap to poles while drawing or editing.
 
-Cable size, patch panel port count, and fiber cabinet capacity can be set from standard presets or a custom number. Patch panels store a connector type from the standard fiber connector list, or a custom typed value. Use **Locations / Sheaths → Add Panel** to create or edit panels, including location, rack, panel number, port count, and connector type. New fiber records opened from a panel default to that panel's connector. Optical splitters can be placed in a cabinet, splice case, or site, with a selectable split ratio such as 1x32 or 1x8.
+Cable size, patch panel port count, and fiber cabinet capacity can be set from standard presets or a custom number. Patch panels store a connector type from the standard fiber connector list, or a custom typed value. Use **Locations / Sheaths → Add Panel** to create or edit panels, including location, rack, panel number, port count, and connector type. New fiber records opened from a panel default to that panel's connector. PON splitters can be placed in a cabinet, splice case, or site, with a selectable split ratio such as 1x32 or 1x8.
 
 Clicking an occupied patch panel port, a fiber record, or a mapped route shows the geodesic path distance in feet, inches, meters, and miles. **View Path on Map** highlights that route and the origin and termination sites.
 
@@ -38,5 +38,5 @@ The first start creates a local database in `.pglite/` and loads the sample Harb
 ## Import and export
 
 - Fiber records: CSV export and import
-- Poles, splice cases, cabinets, patch panels, splitters, and sites: plant CSV
-- Locations, poles, splitters, and routes: GeoJSON and KML, for Google Earth or Google Maps. Pole placemarks use the pole number as the name.
+- Poles, splice cases, cabinets, patch panels, PON splitters, and sites: plant CSV
+- Locations, poles, PON splitters, and routes: GeoJSON and KML, for Google Earth or Google Maps. Pole placemarks use the pole number as the name.
