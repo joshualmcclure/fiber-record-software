@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
+import { api } from "@/lib/client";
+import { formatCoord, parseCoordinatePair, parseLatLngFields } from "@/lib/coords";
 import {
   CABINET_MOUNTS,
   CABINET_SIZES,
@@ -22,6 +24,198 @@ import {
   type Sheath,
   type Splitter,
 } from "@/lib/types";
+
+type GeocodeMatch = { latitude: number; longitude: number; label: string };
+
+type GeocodeResponse = {
+  matches: GeocodeMatch[];
+  best: GeocodeMatch;
+  multiple: boolean;
+};
+
+async function lookupAddress(query: string): Promise<GeocodeResponse> {
+  return api<GeocodeResponse>("/api/geocode", {
+    method: "POST",
+    body: JSON.stringify({ query }),
+  });
+}
+
+function PlaceFields({
+  latitude,
+  longitude,
+  address,
+  onChange,
+  onPlaceOnMap,
+}: {
+  latitude: string;
+  longitude: string;
+  address: string;
+  onChange: (next: { latitude: string; longitude: string; address: string }) => void;
+  onPlaceOnMap?: () => void;
+}) {
+  const [paste, setPaste] = useState(
+    latitude && longitude ? `${latitude}, ${longitude}` : "",
+  );
+  const [lookupMessage, setLookupMessage] = useState("");
+  const [lookupError, setLookupError] = useState("");
+  const [matches, setMatches] = useState<GeocodeMatch[]>([]);
+  const [lookingUp, setLookingUp] = useState(false);
+
+  function applyCoords(nextLat: string, nextLng: string, nextAddress = address) {
+    onChange({ latitude: nextLat, longitude: nextLng, address: nextAddress });
+    if (nextLat && nextLng) setPaste(`${nextLat}, ${nextLng}`);
+  }
+
+  function applyMatch(match: GeocodeMatch) {
+    applyCoords(formatCoord(match.latitude), formatCoord(match.longitude), address.trim() ? address : match.label);
+    setLookupError("");
+    setLookupMessage(`Placed at ${formatCoord(match.latitude)}, ${formatCoord(match.longitude)} · ${match.label}`);
+  }
+
+  async function runLookup() {
+    const query = address.trim();
+    if (query.length < 3) {
+      setLookupError("Enter a street address to look up.");
+      setLookupMessage("");
+      return;
+    }
+    setLookingUp(true);
+    setLookupError("");
+    setLookupMessage("");
+    try {
+      const result = await lookupAddress(query);
+      setMatches(result.matches);
+      applyMatch(result.best);
+      if (result.multiple) {
+        setLookupMessage(
+          `Using the best match at ${formatCoord(result.best.latitude)}, ${formatCoord(result.best.longitude)}. Other matches are listed below.`,
+        );
+      }
+    } catch (err) {
+      setMatches([]);
+      setLookupError(err instanceof Error ? err.message : "Address lookup failed");
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  return (
+    <div className="place-fields">
+      <p className="muted place-help">
+        Type latitude and longitude, paste a pair such as 34.6948, -84.4821, or look up a street address. Tapping the map is optional.
+      </p>
+      <label className="field">
+        Paste coordinates
+        <input
+          value={paste}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="34.6948, -84.4821"
+          onChange={(event) => {
+            const value = event.target.value;
+            setPaste(value);
+            const parsed = parseCoordinatePair(value);
+            if (parsed) applyCoords(formatCoord(parsed.latitude), formatCoord(parsed.longitude));
+          }}
+        />
+      </label>
+      <div className="coord-grid">
+        <label className="field">
+          Latitude
+          <input
+            value={latitude}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="47.61480"
+            onChange={(event) => {
+              const value = event.target.value;
+              const parsed = parseCoordinatePair(value);
+              if (parsed) {
+                applyCoords(formatCoord(parsed.latitude), formatCoord(parsed.longitude));
+                return;
+              }
+              applyCoords(value, longitude);
+            }}
+          />
+        </label>
+        <label className="field">
+          Longitude
+          <input
+            value={longitude}
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="-122.34720"
+            onChange={(event) => {
+              const value = event.target.value;
+              const parsed = parseCoordinatePair(value);
+              if (parsed) {
+                applyCoords(formatCoord(parsed.latitude), formatCoord(parsed.longitude));
+                return;
+              }
+              applyCoords(latitude, value);
+            }}
+          />
+        </label>
+      </div>
+      <label className="field">
+        Street address
+        <input
+          value={address}
+          autoComplete="street-address"
+          placeholder="100 Elliott Ave W, Seattle, WA"
+          onChange={(event) => onChange({ latitude, longitude, address: event.target.value })}
+        />
+      </label>
+      <div className="row-actions place-actions">
+        <button className="btn" type="button" disabled={lookingUp} onClick={() => void runLookup()}>
+          {lookingUp ? "Looking up…" : "Look up address"}
+        </button>
+        {onPlaceOnMap && (
+          <button className="btn" type="button" onClick={onPlaceOnMap}>
+            Tap the map instead
+          </button>
+        )}
+      </div>
+      {lookupMessage && <p className="ok">{lookupMessage}</p>}
+      {lookupError && <p className="error">{lookupError}</p>}
+      {matches.length > 1 && (
+        <div className="match-list">
+          {matches.map((match) => (
+            <button
+              key={`${match.latitude},${match.longitude},${match.label}`}
+              type="button"
+              className="btn"
+              onClick={() => applyMatch(match)}
+            >
+              {match.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export async function resolvePlace(form: {
+  latitude: string;
+  longitude: string;
+  address: string;
+}): Promise<{ latitude: number; longitude: number; address: string }> {
+  const parsed = parseLatLngFields(form.latitude, form.longitude);
+  if (parsed && !("error" in parsed)) {
+    return { latitude: parsed.latitude, longitude: parsed.longitude, address: form.address };
+  }
+  if (form.address.trim().length >= 3) {
+    const result = await lookupAddress(form.address.trim());
+    return {
+      latitude: result.best.latitude,
+      longitude: result.best.longitude,
+      address: form.address.trim() || result.best.label,
+    };
+  }
+  if (parsed && "error" in parsed) throw new Error(parsed.error);
+  throw new Error("Enter latitude and longitude, or a street address to look up.");
+}
 
 export function SizePicker({
   label,
@@ -77,10 +271,12 @@ export function PoleForm({
   initial,
   onCancel,
   onSave,
+  onPlaceOnMap,
 }: {
   initial?: Partial<Pole> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onPlaceOnMap?: (draft: Partial<Pole>) => void;
 }) {
   const [form, setForm] = useState({
     pole_number: initial?.pole_number ?? "",
@@ -103,10 +299,16 @@ export function PoleForm({
           setSaving(true);
           setError("");
           try {
+            const place = await resolvePlace(form);
+            setForm({
+              ...form,
+              latitude: formatCoord(place.latitude),
+              longitude: formatCoord(place.longitude),
+              address: place.address,
+            });
             await onSave({
               ...form,
-              latitude: Number(form.latitude),
-              longitude: Number(form.longitude),
+              ...place,
             });
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not save pole");
@@ -119,10 +321,26 @@ export function PoleForm({
         <div className="form-grid">
           <label className="field">Pole number<input value={form.pole_number} onChange={(e) => setForm({ ...form, pole_number: e.target.value })} required /></label>
           <label className="field">Owner / utility<input value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })} /></label>
-          <label className="field">Latitude<input value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} required /></label>
-          <label className="field">Longitude<input value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} required /></label>
           <label className="field">Height / class<input value={form.pole_class} onChange={(e) => setForm({ ...form, pole_class: e.target.value })} /></label>
-          <label className="field">Address<input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></label>
+        </div>
+        <PlaceFields
+          latitude={form.latitude}
+          longitude={form.longitude}
+          address={form.address}
+          onChange={(place) => setForm({ ...form, ...place })}
+          onPlaceOnMap={
+            onPlaceOnMap
+              ? () =>
+                  onPlaceOnMap({
+                    ...initial,
+                    ...form,
+                    latitude: form.latitude ? Number(form.latitude) : undefined,
+                    longitude: form.longitude ? Number(form.longitude) : undefined,
+                  })
+              : undefined
+          }
+        />
+        <div className="form-grid">
           <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         </div>
         {error && <p className="error">{error}</p>}
@@ -140,11 +358,13 @@ export function LocationForm({
   poles,
   onCancel,
   onSave,
+  onPlaceOnMap,
 }: {
   initial?: Partial<Location> | null;
   poles: Pole[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onPlaceOnMap?: (draft: Partial<Location>) => void;
 }) {
   const [form, setForm] = useState({
     name: initial?.name ?? "",
@@ -171,10 +391,16 @@ export function LocationForm({
           setSaving(true);
           setError("");
           try {
+            const place = await resolvePlace(form);
+            setForm({
+              ...form,
+              latitude: formatCoord(place.latitude),
+              longitude: formatCoord(place.longitude),
+              address: place.address,
+            });
             await onSave({
               ...form,
-              latitude: Number(form.latitude),
-              longitude: Number(form.longitude),
+              ...place,
               pole_id: form.pole_id ? Number(form.pole_id) : null,
               capacity: form.capacity ? Number(form.capacity) : null,
               splitter_slots: form.splitter_slots ? Number(form.splitter_slots) : null,
@@ -261,9 +487,28 @@ export function LocationForm({
               )}
             </>
           )}
-          <label className="field">Latitude<input value={form.latitude} onChange={(e) => setForm({ ...form, latitude: e.target.value })} required /></label>
-          <label className="field">Longitude<input value={form.longitude} onChange={(e) => setForm({ ...form, longitude: e.target.value })} required /></label>
-          <label className="field" style={{ gridColumn: "1 / -1" }}>Address<input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></label>
+        </div>
+        <PlaceFields
+          latitude={form.latitude}
+          longitude={form.longitude}
+          address={form.address}
+          onChange={(place) => setForm({ ...form, ...place })}
+          onPlaceOnMap={
+            onPlaceOnMap
+              ? () =>
+                  onPlaceOnMap({
+                    ...initial,
+                    ...form,
+                    latitude: form.latitude ? Number(form.latitude) : undefined,
+                    longitude: form.longitude ? Number(form.longitude) : undefined,
+                    pole_id: form.pole_id ? Number(form.pole_id) : null,
+                    capacity: form.capacity ? Number(form.capacity) : null,
+                    splitter_slots: form.splitter_slots ? Number(form.splitter_slots) : null,
+                  })
+              : undefined
+          }
+        />
+        <div className="form-grid">
           <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         </div>
         {error && <p className="error">{error}</p>}

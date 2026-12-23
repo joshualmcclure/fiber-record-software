@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   MapContainer,
   Marker,
@@ -87,8 +87,10 @@ function escapeHtml(value: string): string {
 
 function FitPlant({ locations, poles }: { locations: Location[]; poles: Pole[] }) {
   const map = useMap();
+  const fitted = useRef(false);
   useEffect(() => {
     map.invalidateSize();
+    if (fitted.current) return;
     const points: LatLng[] = [
       ...locations.map((location) => [location.latitude, location.longitude] as LatLng),
       ...poles.map((pole) => [pole.latitude, pole.longitude] as LatLng),
@@ -98,6 +100,7 @@ function FitPlant({ locations, poles }: { locations: Location[]; poles: Pole[] }
       return;
     }
     map.fitBounds(L.latLngBounds(points).pad(0.18));
+    fitted.current = true;
   }, [locations, map, poles]);
   useEffect(() => {
     const node = map.getContainer();
@@ -111,11 +114,13 @@ function FitPlant({ locations, poles }: { locations: Location[]; poles: Pole[] }
 function FocusSelection({
   fiber,
   locations,
+  location,
   sheath,
   pole,
 }: {
   fiber: FiberView | null;
   locations: Location[];
+  location: Location | null;
   sheath: Sheath | null;
   pole: Pole | null;
 }) {
@@ -129,15 +134,18 @@ function FocusSelection({
       map.fitBounds(L.latLngBounds(sheath.route).pad(0.2));
       return;
     }
-    if (!fiber) return;
-    const points: LatLng[] = [];
-    const origin = locations.find((location) => location.id === fiber.origin_location_id);
-    const term = locations.find((location) => location.id === fiber.term_location_id);
-    if (origin) points.push([origin.latitude, origin.longitude]);
-    if (term) points.push([term.latitude, term.longitude]);
-    if (points.length === 1) map.setView(points[0], 15);
-    if (points.length > 1) map.fitBounds(L.latLngBounds(points).pad(0.35));
-  }, [fiber, locations, map, pole, sheath]);
+    if (fiber) {
+      const points: LatLng[] = [];
+      const origin = locations.find((item) => item.id === fiber.origin_location_id);
+      const term = locations.find((item) => item.id === fiber.term_location_id);
+      if (origin) points.push([origin.latitude, origin.longitude]);
+      if (term) points.push([term.latitude, term.longitude]);
+      if (points.length === 1) map.setView(points[0], 15);
+      if (points.length > 1) map.fitBounds(L.latLngBounds(points).pad(0.35));
+      return;
+    }
+    if (location) map.setView([location.latitude, location.longitude], 16);
+  }, [fiber, location, locations, map, pole, sheath]);
   return null;
 }
 
@@ -179,6 +187,7 @@ export function MapCanvas({
   plantLayers,
   mode,
   selectedLocationId,
+  selectedLocation,
   selectedPoleId,
   selectedSheathId,
   selectedFiber,
@@ -200,6 +209,7 @@ export function MapCanvas({
   plantLayers: Record<PlantLayer, boolean>;
   mode: MapMode;
   selectedLocationId: number | null;
+  selectedLocation: Location | null;
   selectedPoleId: number | null;
   selectedSheathId: number | null;
   selectedFiber: FiberView | null;
@@ -265,7 +275,13 @@ export function MapCanvas({
         </>
       )}
       <FitPlant locations={locations} poles={poles} />
-      <FocusSelection fiber={selectedFiber} locations={locations} sheath={selectedSheath} pole={selectedPole} />
+      <FocusSelection
+        fiber={selectedFiber}
+        locations={locations}
+        location={selectedLocation}
+        sheath={selectedSheath}
+        pole={selectedPole}
+      />
       <MapClicks mode={mode} poles={poles} onPlace={onPlace} onDrawPoint={onDrawPoint} />
 
       {sheaths.map((sheath) => {

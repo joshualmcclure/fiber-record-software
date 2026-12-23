@@ -143,6 +143,8 @@ export function AppShell() {
   const [editRoute, setEditRoute] = useState<LatLng[]>([]);
   const [locationForm, setLocationForm] = useState<Partial<Location> | null>(null);
   const [poleForm, setPoleForm] = useState<Partial<Pole> | null>(null);
+  const [locationFormDraft, setLocationFormDraft] = useState<Partial<Location> | null>(null);
+  const [poleFormDraft, setPoleFormDraft] = useState<Partial<Pole> | null>(null);
   const [sheathForm, setSheathForm] = useState<Partial<Sheath> | null>(null);
   const [fiberForm, setFiberForm] = useState<FiberView | Partial<FiberView> | null>(null);
   const [panelForm, setPanelForm] = useState<Partial<PatchPanel> | null>(null);
@@ -270,10 +272,14 @@ export function AppShell() {
       ? await api<Location>(`/api/locations/${locationForm.id}`, { method: "PATCH", body: JSON.stringify(value) })
       : await api<Location>("/api/locations", { method: "POST", body: JSON.stringify(value) });
     setLocationForm(null);
+    setLocationFormDraft(null);
     setMode("select");
     setSelectedLocationId(saved.id);
     setSelectedPoleId(null);
+    setSelectedSheathId(null);
+    setSelectedFiberId(null);
     setDrawerOpen(true);
+    setTab("map");
     await reload();
   }
 
@@ -282,10 +288,14 @@ export function AppShell() {
       ? await api<Pole>(`/api/poles/${poleForm.id}`, { method: "PATCH", body: JSON.stringify(value) })
       : await api<Pole>("/api/poles", { method: "POST", body: JSON.stringify(value) });
     setPoleForm(null);
+    setPoleFormDraft(null);
     setMode("select");
     setSelectedPoleId(saved.id);
     setSelectedLocationId(null);
+    setSelectedSheathId(null);
+    setSelectedFiberId(null);
     setDrawerOpen(true);
+    setTab("map");
     await reload();
   }
 
@@ -405,11 +415,6 @@ export function AppShell() {
     if (sheath) setEditRoute(sheath.route);
   }
 
-  function startPlace(nextMode: MapMode, siteType?: string) {
-    setMode(nextMode);
-    if (siteType) setLocationForm(null);
-  }
-
   if (!data && !error) {
     return <div className="panel-page">Loading fiber plant…</div>;
   }
@@ -483,6 +488,7 @@ export function AppShell() {
               plantLayers={plantLayers}
               mode={mode}
               selectedLocationId={selectedLocationId}
+              selectedLocation={selectedLocation}
               selectedPoleId={selectedPoleId}
               selectedSheathId={selectedSheathId}
               selectedFiber={selectedFiber}
@@ -492,10 +498,36 @@ export function AppShell() {
               onSelectPole={selectPole}
               onSelectSheath={selectSheath}
               onPlace={(lat, lng) => {
-                if (mode === "pole") setPoleForm({ latitude: lat, longitude: lng });
-                else if (mode === "splice") setLocationForm({ latitude: lat, longitude: lng, site_type: "Splice Case", mount_type: "Aerial/Pole" });
-                else if (mode === "cabinet") setLocationForm({ latitude: lat, longitude: lng, site_type: "Fiber Cabinet", mount_type: "Pad" });
-                else setLocationForm({ latitude: lat, longitude: lng, site_type: "Building" });
+                if (mode === "pole") {
+                  setPoleForm({ ...(poleFormDraft ?? {}), latitude: lat, longitude: lng });
+                  setPoleFormDraft(null);
+                } else if (mode === "splice") {
+                  setLocationForm({
+                    site_type: "Splice Case",
+                    mount_type: "Aerial/Pole",
+                    ...(locationFormDraft ?? {}),
+                    latitude: lat,
+                    longitude: lng,
+                  });
+                  setLocationFormDraft(null);
+                } else if (mode === "cabinet") {
+                  setLocationForm({
+                    site_type: "Fiber Cabinet",
+                    mount_type: "Pad",
+                    ...(locationFormDraft ?? {}),
+                    latitude: lat,
+                    longitude: lng,
+                  });
+                  setLocationFormDraft(null);
+                } else {
+                  setLocationForm({
+                    site_type: "Building",
+                    ...(locationFormDraft ?? {}),
+                    latitude: lat,
+                    longitude: lng,
+                  });
+                  setLocationFormDraft(null);
+                }
                 setMode("select");
               }}
               onDrawPoint={(lat, lng, poleId) => {
@@ -510,75 +542,77 @@ export function AppShell() {
                 setEditRoute((current) => current.map((point, i) => (i === index ? [lat, lng] : point)))
               }
             />
-            <div className="map-toolbar">
-              <button className={`btn ${mode === "select" ? "primary" : ""}`} onClick={() => setMode("select")}>Select</button>
-              <button className={`btn ${mode === "pole" ? "primary" : ""}`} onClick={() => startPlace("pole")}>Add Pole</button>
-              <button className={`btn ${mode === "splice" ? "primary" : ""}`} onClick={() => startPlace("splice")}>Add Splice Case</button>
-              <button className={`btn ${mode === "cabinet" ? "primary" : ""}`} onClick={() => startPlace("cabinet")}>Add Fiber Cabinet</button>
-              <button className={`btn ${mode === "place" ? "primary" : ""}`} onClick={() => startPlace("place")}>Add location</button>
-              <button className={`btn ${mode === "draw" ? "primary" : ""}`} onClick={() => { setMode("draw"); setDraftRoute([]); setDraftPoleIds([]); }}>Draw route</button>
-              {mode === "draw" && (
-                <>
-                  <button className="btn gold" disabled={draftRoute.length < 2} onClick={() => setSheathForm({ route: draftRoute, pole_ids: draftPoleIds })}>Finish route</button>
-                  <button className="btn" onClick={() => setDraftRoute((current) => current.slice(0, -1))}>Undo point</button>
-                </>
-              )}
-              {selectedSheath && mode !== "edit" && (
-                <button className="btn" onClick={() => { setMode("edit"); setEditRoute(selectedSheath.route); }}>Edit route</button>
-              )}
-              {mode === "edit" && selectedSheath && (
-                <button
-                  className="btn gold"
-                  onClick={async () => {
-                    await api(`/api/sheaths/${selectedSheath.id}`, {
-                      method: "PATCH",
-                      body: JSON.stringify({
-                        ...selectedSheath,
-                        route: editRoute,
-                        pole_ids: poleIdsForRoute(editRoute, poles),
-                      }),
-                    });
-                    setMode("select");
-                    await reload();
-                  }}
-                >
-                  Save route edits
-                </button>
-              )}
-              <button className="btn" onClick={() => setDrawerOpen((open) => !open)}>{drawerOpen ? "Hide records" : "Show records"}</button>
-            </div>
-            <div className="layer-bar">
-              {(["street", "satellite", "hybrid", "dark"] as const).map((item) => (
-                <button key={item} className={`btn ${layer === item ? "primary" : ""}`} onClick={() => setLayer(item)}>
-                  {item}
-                </button>
-              ))}
-            </div>
-            <div className="plant-bar">
-              {([
-                ["poles", "Poles"],
-                ["splices", "Splice Cases"],
-                ["cabinets", "Fiber Cabinets"],
-                ["hubs", "CO / POP"],
-                ["buildings", "Buildings"],
-              ] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  className={`btn ${plantLayers[id] ? "primary" : ""}`}
-                  onClick={() => setPlantLayers((current) => ({ ...current, [id]: !current[id] }))}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="map-controls">
+              <div className="map-toolbar">
+                <button className={`btn ${mode === "select" ? "primary" : ""}`} onClick={() => setMode("select")}>Select</button>
+                <button className="btn" onClick={() => { setMode("select"); setPoleForm({}); }}>Add Pole</button>
+                <button className="btn" onClick={() => { setMode("select"); setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" }); }}>Add Splice Case</button>
+                <button className="btn" onClick={() => { setMode("select"); setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 }); }}>Add Fiber Cabinet</button>
+                <button className="btn" onClick={() => { setMode("select"); setLocationForm({ site_type: "Building" }); }}>Add location</button>
+                <button className={`btn ${mode === "draw" ? "primary" : ""}`} onClick={() => { setMode("draw"); setDraftRoute([]); setDraftPoleIds([]); }}>Draw route</button>
+                {mode === "draw" && (
+                  <>
+                    <button className="btn gold" disabled={draftRoute.length < 2} onClick={() => setSheathForm({ route: draftRoute, pole_ids: draftPoleIds })}>Finish route</button>
+                    <button className="btn" onClick={() => setDraftRoute((current) => current.slice(0, -1))}>Undo point</button>
+                  </>
+                )}
+                {selectedSheath && mode !== "edit" && (
+                  <button className="btn" onClick={() => { setMode("edit"); setEditRoute(selectedSheath.route); }}>Edit route</button>
+                )}
+                {mode === "edit" && selectedSheath && (
+                  <button
+                    className="btn gold"
+                    onClick={async () => {
+                      await api(`/api/sheaths/${selectedSheath.id}`, {
+                        method: "PATCH",
+                        body: JSON.stringify({
+                          ...selectedSheath,
+                          route: editRoute,
+                          pole_ids: poleIdsForRoute(editRoute, poles),
+                        }),
+                      });
+                      setMode("select");
+                      await reload();
+                    }}
+                  >
+                    Save route edits
+                  </button>
+                )}
+                <button className="btn" onClick={() => setDrawerOpen((open) => !open)}>{drawerOpen ? "Hide records" : "Show records"}</button>
+              </div>
+              <div className="layer-bar">
+                {(["street", "satellite", "hybrid", "dark"] as const).map((item) => (
+                  <button key={item} className={`btn ${layer === item ? "primary" : ""}`} onClick={() => setLayer(item)}>
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <div className="plant-bar">
+                {([
+                  ["poles", "Poles"],
+                  ["splices", "Splice Cases"],
+                  ["cabinets", "Fiber Cabinets"],
+                  ["hubs", "CO / POP"],
+                  ["buildings", "Buildings"],
+                ] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    className={`btn ${plantLayers[id] ? "primary" : ""}`}
+                    onClick={() => setPlantLayers((current) => ({ ...current, [id]: !current[id] }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="map-hint">
-              {mode === "pole" && "Click the map to drop a pole, then enter its pole number."}
-              {mode === "splice" && "Click the map to place a splice case. Link a pole number if it is aerial."}
-              {mode === "cabinet" && "Click the map to place a fiber cabinet. Link a pole number if it is pole-mounted."}
-              {mode === "place" && "Click the map to drop a location. Latitude and longitude fill in automatically."}
+              {mode === "pole" && "Tap the map to set the pole coordinates, then finish the form."}
+              {mode === "splice" && "Tap the map to set the splice case coordinates, then finish the form."}
+              {mode === "cabinet" && "Tap the map to set the fiber cabinet coordinates, then finish the form."}
+              {mode === "place" && "Tap the map to set the location coordinates, then finish the form."}
               {mode === "draw" && "Click the map or a pole to add route vertices. Nearby poles snap into the route."}
               {mode === "edit" && "Drag vertices or click a pole to snap the route, then save."}
-              {mode === "select" && "Click a pole, splice case, cabinet, or route to inspect it."}
+              {mode === "select" && "Add a pole or location from the form with coordinates or an address. You can also tap a marker to inspect it."}
             </div>
           </div>
           {drawerOpen && (
@@ -1203,10 +1237,33 @@ export function AppShell() {
       )}
 
       {poleForm && (
-        <PoleForm initial={poleForm} onCancel={() => setPoleForm(null)} onSave={savePole} />
+        <PoleForm
+          initial={poleForm}
+          onCancel={() => setPoleForm(null)}
+          onSave={savePole}
+          onPlaceOnMap={(draft) => {
+            setPoleForm(null);
+            setPoleFormDraft(draft);
+            setTab("map");
+            setMode("pole");
+          }}
+        />
       )}
       {locationForm && (
-        <LocationForm initial={locationForm} poles={poles} onCancel={() => setLocationForm(null)} onSave={saveLocation} />
+        <LocationForm
+          initial={locationForm}
+          poles={poles}
+          onCancel={() => setLocationForm(null)}
+          onSave={saveLocation}
+          onPlaceOnMap={(draft) => {
+            setLocationForm(null);
+            setLocationFormDraft(draft);
+            setTab("map");
+            if (draft.site_type === "Splice Case") setMode("splice");
+            else if (draft.site_type === "Fiber Cabinet") setMode("cabinet");
+            else setMode("place");
+          }}
+        />
       )}
       {sheathForm && (
         <SheathForm

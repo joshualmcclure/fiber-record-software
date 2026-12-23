@@ -12,6 +12,8 @@ Each fiber record stores where the fiber leaves from and where it terminates:
 
 The map shows termination sites, numbered poles, splice cases, fiber cabinets, optical splitters, and multi-point fiber routes. Street, satellite, hybrid, and dark layers work without a map API key. Plant layers can hide poles, splice cases, cabinets, central offices / POPs, or buildings.
 
+Add or edit a location, splice case, fiber cabinet, or pole from the form with latitude and longitude, a pasted `lat, lng` pair, or a street address. **Look up address** resolves the address through OpenStreetMap and places the pin. Saving with only an address looks it up automatically. Tapping the map is optional.
+
 Outside plant records include pole numbers, splice case IDs and mount types, and fiber cabinet IDs. Aerial routes can snap to poles while drawing or editing.
 
 Cable size, patch panel port count, and fiber cabinet capacity can be set from standard presets or a custom number. Optical splitters can be placed in a cabinet, splice case, or site, with a selectable split ratio such as 1x32 or 1x8.
