@@ -1,0 +1,196 @@
+export const SITE_TYPES = [
+  "Central Office",
+  "POP",
+  "Splice Case",
+  "Fiber Cabinet",
+  "Building",
+] as const;
+
+export const LEGACY_SITE_TYPES: Record<string, (typeof SITE_TYPES)[number]> = {
+  "Splice Closure": "Splice Case",
+  Cabinet: "Fiber Cabinet",
+};
+
+export const SPLICE_MOUNTS = ["Aerial/Pole", "Vault/Underground", "Pedestal", "Handhole"] as const;
+export const CABINET_MOUNTS = ["Pad", "Pole", "Wall"] as const;
+
+export const CABLE_SIZES = [6, 12, 24, 48, 72, 96, 144, 288, 432] as const;
+export const PANEL_SIZES = [6, 12, 24, 48, 72, 96, 144] as const;
+export const CABINET_SIZES = [72, 144, 288, 432, 576, 864] as const;
+export const SPLITTER_SIZES = [
+  "1x2",
+  "1x4",
+  "1x8",
+  "1x16",
+  "1x32",
+  "1x64",
+  "2x4",
+  "2x8",
+  "2x16",
+  "2x32",
+  "2x64",
+] as const;
+
+export const FIBER_TYPES = ["SMF OS2", "MMF OM3", "MMF OM4"] as const;
+export const CONNECTOR_TYPES = ["LC", "SC", "ST", "MPO"] as const;
+export const FIBER_STATUSES = ["Active", "Spare", "Reserved", "Fault"] as const;
+export const SHEATH_STATUSES = ["Active", "Spare", "Reserved", "Fault", "Planned"] as const;
+
+export type SiteType = (typeof SITE_TYPES)[number];
+export type FiberType = (typeof FIBER_TYPES)[number];
+export type ConnectorType = (typeof CONNECTOR_TYPES)[number];
+export type FiberStatus = (typeof FIBER_STATUSES)[number];
+export type SheathStatus = (typeof SHEATH_STATUSES)[number];
+
+export type LatLng = [number, number];
+
+export type PlantLayer = "poles" | "splices" | "cabinets" | "hubs" | "buildings";
+
+export type Pole = {
+  id: number;
+  pole_number: string;
+  latitude: number;
+  longitude: number;
+  address: string;
+  owner: string;
+  pole_class: string;
+  notes: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Location = {
+  id: number;
+  name: string;
+  site_type: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  notes: string;
+  asset_id: string;
+  mount_type: string;
+  pole_id: number | null;
+  pole_number: string | null;
+  capacity: number | null;
+  splitter_slots: number | null;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Sheath = {
+  id: number;
+  cable_id: string;
+  name: string;
+  fiber_count: number;
+  cable_type: string;
+  status: string;
+  overlay_color: string;
+  from_location_id: number | null;
+  to_location_id: number | null;
+  route: LatLng[];
+  pole_ids: number[];
+  notes: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type FiberRecord = {
+  id: number;
+  circuit_id: string;
+  customer_id: string;
+  fiber_type: string;
+  connector_type: string;
+  status: string;
+  notes: string;
+  origin_location_id: number;
+  origin_rack: string;
+  origin_panel: string;
+  origin_patch: string;
+  sheath_id: number | null;
+  sheath_fiber_number: number | null;
+  term_location_id: number | null;
+  term_rack: string | null;
+  term_panel: string | null;
+  term_patch: string | null;
+  term_sheath_fiber_number: number | null;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type FiberView = FiberRecord & {
+  origin_location_name: string;
+  term_location_name: string | null;
+  cable_id: string | null;
+  sheath_name: string | null;
+};
+
+export type PatchPanel = {
+  id: number;
+  location_id: number;
+  location_name: string;
+  rack: string;
+  panel: string;
+  port_count: number;
+  notes: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Splitter = {
+  id: number;
+  splitter_id: string;
+  name: string;
+  size: string;
+  host_location_id: number;
+  host_location_name: string;
+  host_site_type: string;
+  rack: string;
+  panel: string;
+  slot: string;
+  feeder_sheath_id: number | null;
+  feeder_cable_id: string | null;
+  feeder_fiber_number: number | null;
+  notes: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Bootstrap = {
+  locations: Location[];
+  poles: Pole[];
+  sheaths: Sheath[];
+  fibers: FiberView[];
+  panels: PatchPanel[];
+  splitters: Splitter[];
+  samplePresent: boolean;
+};
+
+export type FiberFilters = {
+  q: string;
+  locationId: string;
+  rack: string;
+  panel: string;
+  patch: string;
+  sheathId: string;
+  fiberNumber: string;
+  status: string;
+  circuit: string;
+};
+
+export function normalizeSiteType(value: string): string {
+  return LEGACY_SITE_TYPES[value] ?? value;
+}
+
+export function plantLayerForSite(siteType: string): PlantLayer {
+  const type = normalizeSiteType(siteType);
+  if (type === "Splice Case") return "splices";
+  if (type === "Fiber Cabinet") return "cabinets";
+  if (type === "Central Office" || type === "POP") return "hubs";
+  return "buildings";
+}
