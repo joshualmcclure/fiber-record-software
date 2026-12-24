@@ -747,6 +747,7 @@ export function PanelForm({
     port_count: String(initial?.port_count ?? 24),
     connector_type: initial?.connector_type ?? DEFAULT_CONNECTOR,
     notes: initial?.notes ?? "",
+    fiber_destination: initial?.fiber_destination ?? "",
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -795,7 +796,14 @@ export function PanelForm({
             value={form.connector_type}
             onChange={(connector_type) => setForm({ ...form, connector_type })}
           />
-          <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>Panel description<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>Where the fiber goes
+            <textarea
+              value={form.fiber_destination}
+              onChange={(e) => setForm({ ...form, fiber_destination: e.target.value })}
+              placeholder="Feeds north along Hwy 515 to Cabinet 3 and City Hall"
+            />
+          </label>
         </div>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">

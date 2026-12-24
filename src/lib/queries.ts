@@ -506,6 +506,8 @@ function mapPanel(row: PatchPanel): PatchPanel {
     location_id: Number(row.location_id),
     port_count: Number(row.port_count),
     connector_type: row.connector_type || "LC/UPC",
+    notes: row.notes ?? "",
+    fiber_destination: row.fiber_destination ?? "",
   };
 }
 
@@ -532,6 +534,7 @@ export type PanelInput = {
   port_count: number;
   connector_type: string;
   notes: string;
+  fiber_destination: string;
 };
 
 export type SplitterInput = {
@@ -623,12 +626,12 @@ export async function getPanel(id: number): Promise<PatchPanel | null> {
 
 export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
   const rows = await sql<{ id: number }>(
-    `insert into patch_panels (location_id, rack, panel, port_count, connector_type, notes)
-     values ($1, $2, $3, $4, $5, $6)
+    `insert into patch_panels (location_id, rack, panel, port_count, connector_type, notes, fiber_destination)
+     values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (location_id, rack, panel)
-     do update set port_count = excluded.port_count, connector_type = excluded.connector_type, notes = excluded.notes, updated_at = now()
+     do update set port_count = excluded.port_count, connector_type = excluded.connector_type, notes = excluded.notes, fiber_destination = excluded.fiber_destination, updated_at = now()
      returning id`,
-    [input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
+    [input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes, input.fiber_destination],
   );
   const saved = await getPanel(Number(rows[0].id));
   if (!saved) throw new Error("Patch panel was not saved");
@@ -638,9 +641,9 @@ export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
 export async function updatePanel(id: number, input: PanelInput): Promise<PatchPanel | null> {
   const rows = await sql<{ id: number }>(
     `update patch_panels
-     set location_id = $2, rack = $3, panel = $4, port_count = $5, connector_type = $6, notes = $7, updated_at = now()
+     set location_id = $2, rack = $3, panel = $4, port_count = $5, connector_type = $6, notes = $7, fiber_destination = $8, updated_at = now()
      where id = $1 returning id`,
-    [id, input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
+    [id, input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes, input.fiber_destination],
   );
   if (!rows[0]) return null;
   return getPanel(id);
@@ -1199,6 +1202,8 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(splitterPortLabels);
   const splitterCalix = await readFile("migrations/012_splitter_calix_feeder.sql", "utf8");
   await execSql(splitterCalix);
+  const panelFiberDestination = await readFile("migrations/013_panel_fiber_destination.sql", "utf8");
+  await execSql(panelFiberDestination);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(

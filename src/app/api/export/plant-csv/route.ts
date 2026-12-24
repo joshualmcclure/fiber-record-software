@@ -33,6 +33,7 @@ const HEADERS = [
   "calix_shelf",
   "calix_card",
   "calix_port",
+  "fiber_destination",
 ];
 
 export async function GET(request: Request) {
@@ -74,6 +75,7 @@ export async function GET(request: Request) {
       "",
       "",
       "",
+      "",
     ]),
     ...locations.map((location) => [
       location.site_type === "Splice Case"
@@ -102,6 +104,7 @@ export async function GET(request: Request) {
       location.latitude,
       location.longitude,
       location.notes,
+      "",
       "",
       "",
       "",
@@ -138,6 +141,7 @@ export async function GET(request: Request) {
       "",
       "",
       "",
+      panel.fiber_destination,
     ]),
     ...splitters.map((splitter) => [
       "splitter",
@@ -168,6 +172,7 @@ export async function GET(request: Request) {
       splitter.calix_shelf ?? "",
       splitter.calix_card ?? "",
       splitter.calix_port ?? "",
+      "",
     ]),
   ]);
   return new Response(csv, {

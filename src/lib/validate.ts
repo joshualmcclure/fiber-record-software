@@ -206,7 +206,7 @@ export function parsePanelBody(body: Record<string, unknown>): { error: string }
   if (!rack || !panel) return { error: "Rack and panel are required" };
   if (port_count == null || port_count < 1 || port_count > 288) return { error: "Panel size must be between 1 and 288 ports" };
   if (!connector_type) return { error: "Connector type is required" };
-  return { value: { location_id, rack, panel, port_count, connector_type, notes: asText(body.notes, 2000) } };
+  return { value: { location_id, rack, panel, port_count, connector_type, notes: asText(body.notes, 2000), fiber_destination: asText(body.fiber_destination, 2000) } };
 }
 
 export function parsePanelTieBody(body: Record<string, unknown>): { error: string } | { value: PanelTieInput } {

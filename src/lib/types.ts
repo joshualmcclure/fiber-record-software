@@ -156,6 +156,7 @@ export type PatchPanel = {
   port_count: number;
   connector_type: string;
   notes: string;
+  fiber_destination: string;
   is_sample: boolean;
   created_at: string;
   updated_at: string;

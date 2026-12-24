@@ -1,6 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
 import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
@@ -32,7 +34,24 @@ const MapCanvas = dynamic(() => import("@/components/MapCanvas").then((mod) => m
   loading: () => <div className="muted" style={{ padding: 24 }}>Loading map…</div>,
 });
 
-type Tab = "map" | "records" | "panel" | "plant";
+type Page = "overview" | "map" | "records" | "panels" | "locations" | "routes" | "splitters" | "poles";
+
+const NAV_PAGES: { href: string; page: Page; label: string }[] = [
+  { href: "/", page: "overview", label: "Overview" },
+  { href: "/map", page: "map", label: "Map" },
+  { href: "/records", page: "records", label: "Fiber Records" },
+  { href: "/panels", page: "panels", label: "Patch Panels" },
+  { href: "/locations", page: "locations", label: "Locations" },
+  { href: "/routes", page: "routes", label: "Routes" },
+  { href: "/splitters", page: "splitters", label: "PON Splitters" },
+  { href: "/poles", page: "poles", label: "Poles" },
+];
+
+function pageFromPath(pathname: string): Page {
+  const section = pathname.replace(/\/+$/, "").split("/").filter(Boolean)[0] ?? "";
+  const match = NAV_PAGES.find((item) => item.href === (section ? `/${section}` : "/"));
+  return match?.page ?? "overview";
+}
 
 const emptyFilters: FiberFilters = {
   q: "",
@@ -133,7 +152,11 @@ function poleIdsForRoute(route: LatLng[], poles: Pole[]): number[] {
 export function AppShell() {
   const [data, setData] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("map");
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const page = pageFromPath(pathname);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [filters, setFilters] = useState<FiberFilters>(emptyFilters);
   const [plantQuery, setPlantQuery] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -162,7 +185,6 @@ export function AppShell() {
   const [panelPanel, setPanelPanel] = useState("");
   const [selectedPort, setSelectedPort] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState("");
-  const [plantSection, setPlantSection] = useState<"records" | "panels">("records");
   const [locationScreenOpen, setLocationScreenOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"ok" | "error">("ok");
@@ -183,6 +205,58 @@ export function AppShell() {
   useEffect(() => {
     reload().catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not load plant data"));
   }, [reload]);
+
+  useEffect(() => {
+    if (page !== "panels") return;
+    const location = searchParams.get("location");
+    const rack = searchParams.get("rack");
+    const panel = searchParams.get("panel");
+    if (location) setPanelLocationId(location);
+    if (rack) setPanelRack(rack);
+    if (panel) setPanelPanel(panel);
+  }, [page, searchParams]);
+
+  useEffect(() => {
+    if (page !== "map" || !data) return;
+    const fiberId = Number(searchParams.get("fiber"));
+    const sheathId = Number(searchParams.get("sheath"));
+    const locationId = Number(searchParams.get("location"));
+    const poleId = Number(searchParams.get("pole"));
+    const modeParam = searchParams.get("mode");
+    if (fiberId) {
+      const fiber = data.fibers.find((item) => item.id === fiberId);
+      if (fiber) {
+        setSelectedFiberId(fiber.id);
+        setSelectedSheathId(fiber.sheath_id);
+        setSelectedLocationId(fiber.origin_location_id);
+        setSelectedPoleId(null);
+        setDrawerOpen(true);
+        const sheath = data.sheaths.find((item) => item.id === fiber.sheath_id);
+        if (sheath) setEditRoute(sheath.route);
+      }
+    } else if (sheathId) {
+      const sheath = data.sheaths.find((item) => item.id === sheathId);
+      if (sheath) {
+        setSelectedSheathId(sheath.id);
+        setSelectedFiberId(null);
+        setSelectedPoleId(null);
+        setFilters((current) => ({ ...current, sheathId: String(sheath.id) }));
+        setEditRoute(sheath.route);
+        setDrawerOpen(true);
+      }
+    } else if (locationId) {
+      setSelectedLocationId(locationId);
+      setSelectedPoleId(null);
+      setDrawerOpen(true);
+    } else if (poleId) {
+      setSelectedPoleId(poleId);
+      setSelectedLocationId(null);
+      setDrawerOpen(true);
+    }
+    if (modeParam === "draw" || modeParam === "edit" || modeParam === "pole" || modeParam === "place" || modeParam === "splice" || modeParam === "cabinet") {
+      setMode(modeParam);
+    }
+  }, [page, searchParams, data]);
 
   const fibers = useMemo(() => data?.fibers ?? [], [data]);
   const locations = useMemo(() => data?.locations ?? [], [data]);
@@ -229,7 +303,7 @@ export function AppShell() {
   );
   const visiblePanels = patchPanels.filter((panel) =>
     !plantNeedle ||
-    [panel.location_name, panel.rack, panel.panel, panel.port_count, panel.connector_type, panel.notes]
+    [panel.location_name, panel.rack, panel.panel, panel.port_count, panel.connector_type, panel.notes, panel.fiber_destination]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
@@ -307,7 +381,7 @@ export function AppShell() {
     setSelectedSheathId(null);
     setSelectedFiberId(null);
     setDrawerOpen(true);
-    setTab("map");
+    router.push(`/map?location=${saved.id}`);
     await reload();
   }
 
@@ -323,7 +397,7 @@ export function AppShell() {
     setSelectedSheathId(null);
     setSelectedFiberId(null);
     setDrawerOpen(true);
-    setTab("map");
+    router.push(`/map?pole=${saved.id}`);
     await reload();
   }
 
@@ -409,7 +483,7 @@ export function AppShell() {
     setSelectedSheathId(fiber.sheath_id);
     setSelectedLocationId(fiber.origin_location_id);
     setSelectedPoleId(null);
-    setTab("map");
+    router.push(`/map?fiber=${fiber.id}`);
     setDrawerOpen(true);
     const sheath = sheaths.find((item) => item.id === fiber.sheath_id);
     if (sheath) setEditRoute(sheath.route);
@@ -424,24 +498,29 @@ export function AppShell() {
     setSelectedSheathId(routeSheath?.id ?? fiber?.sheath_id ?? null);
     setSelectedPoleId(null);
     setDrawerOpen(true);
-    setTab("map");
+    const params = new URLSearchParams();
+    if (fiber) params.set("fiber", String(fiber.id));
+    if (routeSheath) params.set("sheath", String(routeSheath.id));
+    const query = params.toString();
+    router.push(query ? `/map?${query}` : "/map");
     setMode("select");
     if (routeSheath) setEditRoute(routeSheath.route);
   }
 
   function drawPathOnMap(sheath: Sheath | null) {
-    setTab("map");
     setDrawerOpen(true);
     setSelectedPoleId(null);
     if (!sheath) {
       setMode("draw");
       setDraftRoute([]);
       setDraftPoleIds([]);
+      router.push("/map?mode=draw");
       return;
     }
     setSelectedSheathId(sheath.id);
     setEditRoute(sheath.route);
     setMode("edit");
+    router.push(`/map?sheath=${sheath.id}&mode=edit`);
   }
 
   function selectLocation(id: number) {
@@ -463,7 +542,12 @@ export function AppShell() {
     setSelectedPort(null);
     setSelectedFiberId(null);
     setLocationScreenOpen(false);
-    setTab("panel");
+    const params = new URLSearchParams({
+      location: String(panel.location_id),
+      rack: panel.rack,
+      panel: panel.panel,
+    });
+    router.push(`/panels?${params.toString()}`);
   }
 
   function selectPole(id: number) {
@@ -531,16 +615,19 @@ export function AppShell() {
             <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
           </div>
         </div>
-        <nav className="tabs">
-          {([
-            ["map", "Map View"],
-            ["records", "Fiber Records"],
-            ["panel", "Patch Panel"],
-            ["plant", "Locations / Sheaths"],
-          ] as const).map(([id, label]) => (
-            <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
-              {label}
-            </button>
+        <button className="btn menu-toggle" type="button" onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? "Close menu" : "Menu"}
+        </button>
+        <nav className={`tabs ${menuOpen ? "open" : ""}`}>
+          {NAV_PAGES.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`tab ${page === item.page ? "active" : ""}`}
+              onClick={() => setMenuOpen(false)}
+            >
+              {item.label}
+            </Link>
           ))}
         </nav>
       </header>
@@ -560,7 +647,70 @@ export function AppShell() {
 
       {error && <div className="panel-page error">{error}</div>}
 
-      {tab === "map" && (
+      {page === "overview" && (
+        <div className="panel-page">
+          <h2>Plant overview</h2>
+          <p className="muted">Open a category page to work with that part of the plant.</p>
+          <div className="cards overview-cards">
+            {NAV_PAGES.filter((item) => item.page !== "overview").map((item) => {
+              const count =
+                item.page === "map" ? stats.locations
+                : item.page === "records" ? stats.fibers
+                : item.page === "panels" ? patchPanels.length
+                : item.page === "locations" ? stats.locations
+                : item.page === "routes" ? stats.sheaths
+                : item.page === "splitters" ? stats.splitters
+                : stats.poles;
+              return (
+                <Link key={item.href} href={item.href} className="card clickable overview-card">
+                  <h3>{item.label}</h3>
+                  <p>{count} {item.page === "map" ? "sites on the map" : "records"}</p>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="row-actions">
+            {data?.samplePresent ? (
+              <button
+                className="btn danger"
+                onClick={() =>
+                  askConfirm(
+                    "Clear sample data?",
+                    "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
+                    "Clear sample data",
+                    async () => {
+                      await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+                      setSelectedLocationId(null);
+                      setSelectedPoleId(null);
+                      setSelectedSheathId(null);
+                      setSelectedFiberId(null);
+                      await reload();
+                      setNoticeKind("ok");
+                      setNotice("Sample Harborview plant cleared.");
+                    },
+                  )
+                }
+              >
+                Clear sample data
+              </button>
+            ) : (
+              <button
+                className="btn"
+                onClick={async () => {
+                  await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
+                  await reload();
+                  setNoticeKind("ok");
+                  setNotice("Sample Harborview plant reloaded.");
+                }}
+              >
+                Reload sample data
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {page === "map" && (
         <div className={`map-layout ${drawerOpen ? "" : "collapsed"}`}>
           <div className="map-pane">
             <MapCanvas
@@ -935,7 +1085,7 @@ export function AppShell() {
         </div>
       )}
 
-      {tab === "records" && (
+      {page === "records" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button className="btn primary" onClick={() => setFiberForm({})}>Add fiber record</button>
@@ -1086,7 +1236,7 @@ export function AppShell() {
         </div>
       )}
 
-      {tab === "panel" && (
+      {page === "panels" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button
@@ -1171,6 +1321,8 @@ export function AppShell() {
                 {selectedPanel?.connector_type ? ` · Connector: ${selectedPanel.connector_type}` : ""}
               </span>
             )}
+            {selectedPanel?.notes && <span>Panel description: {selectedPanel.notes}</span>}
+            {selectedPanel?.fiber_destination && <span>Where the fiber goes: {selectedPanel.fiber_destination}</span>}
             {selectedPanel && tiesForPanel(panelTies, selectedPanel.id).map((tie) => (
               <span key={tie.id}>
                 Tied to {tie.a_panel_id === selectedPanel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
@@ -1262,20 +1414,7 @@ export function AppShell() {
           ) : (
             <p className="muted">Choose a location, rack, and panel to open the port matrix.</p>
           )}
-        </div>
-      )}
-
-      {tab === "plant" && (
-        <div className="panel-page">
-          <div className="tabs plant-tabs">
-            <button className={`tab ${plantSection === "records" ? "active" : ""}`} onClick={() => setPlantSection("records")}>
-              Plant records
-            </button>
-            <button className={`tab ${plantSection === "panels" ? "active" : ""}`} onClick={() => setPlantSection("panels")}>
-              Add Panel
-            </button>
-          </div>
-          {plantSection === "panels" ? (
+          <h2 style={{ marginTop: 24 }}>Patch panel inventory</h2>
             <>
               <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
                 <button className="btn primary" onClick={() => setPanelForm({ port_count: 24, connector_type: "LC/UPC" })}>
@@ -1298,7 +1437,8 @@ export function AppShell() {
                       <h3>{panel.location_name}</h3>
                       <div className="muted">Rack {panel.rack} · Panel {panel.panel}</div>
                       <p>{panel.port_count} ports · {panel.connector_type || "LC/UPC"}</p>
-                      {panel.notes && <div className="muted">{panel.notes}</div>}
+                      {panel.notes && <div className="muted">Panel description: {panel.notes}</div>}
+                      {panel.fiber_destination && <div className="panel-destination">Where the fiber goes: {panel.fiber_destination}</div>}
                       <div className="row-actions">
                         <button
                           className="btn"
@@ -1308,7 +1448,7 @@ export function AppShell() {
                             setPanelPanel(panel.panel);
                             setSelectedPort(null);
                             setSelectedFiberId(null);
-                            setTab("panel");
+                            openPanelMatrix(panel);
                           }}
                         >
                           Open ports
@@ -1338,64 +1478,33 @@ export function AppShell() {
                 </div>
               )}
             </>
-          ) : (
+        </div>
+      )}
+
+      {(page === "poles" || page === "locations" || page === "routes" || page === "splitters") && (
+        <div className="panel-page">
           <>
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-            <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>
-            <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
-            <button className="btn primary" onClick={() => setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 })}>Add Fiber Cabinet</button>
-            <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add PON Splitter</button>
-            <button className="btn" onClick={() => setLocationForm({ site_type: "Building" })}>Add location</button>
-            <button className="btn" onClick={() => { setTab("map"); setMode("draw"); setDraftRoute([]); setDraftPoleIds([]); }}>Draw sheath on map</button>
+            {page === "poles" && <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>}
+            {page === "locations" && (
+              <>
+                <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
+                <button className="btn primary" onClick={() => setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 })}>Add Fiber Cabinet</button>
+                <button className="btn" onClick={() => setLocationForm({ site_type: "Building" })}>Add location</button>
+              </>
+            )}
+            {page === "splitters" && <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add PON Splitter</button>}
+            {page === "routes" && <button className="btn" onClick={() => drawPathOnMap(null)}>Draw sheath on map</button>}
             <button className="btn" onClick={() => downloadUrl("/api/export/plant-csv")}>Export plant CSV</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/geojson")}>Export GeoJSON</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/kml")}>Export KML</button>
-            {data?.samplePresent ? (
-              <button
-                className="btn danger"
-                onClick={() =>
-                  askConfirm(
-                    "Clear sample data?",
-                    "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
-                    "Clear sample data",
-                    async () => {
-                      await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
-                      setSelectedLocationId(null);
-                      setSelectedPoleId(null);
-                      setSelectedSheathId(null);
-                      setSelectedFiberId(null);
-                      await reload();
-                      setNoticeKind("ok");
-                      setNotice("Sample Harborview plant cleared.");
-                    },
-                  )
-                }
-              >
-                Clear sample data
-              </button>
-            ) : (
-              <button
-                className="btn gold"
-                onClick={async () => {
-                  try {
-                    await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
-                    await reload();
-                    setNoticeKind("ok");
-                    setNotice("Sample Harborview plant loaded.");
-                  } catch (err) {
-                    setNoticeKind("error");
-                    setNotice(err instanceof Error ? err.message : "Could not reload sample data");
-                  }
-                }}
-              >
-                Reload sample data
-              </button>
-            )}
           </div>
           <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
-            Search poles, splice cases, cabinets, PON splitters, and sites
-            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Pole number, case ID, cabinet ID, PON splitter ID…" />
+            Search
+            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Search this page…" />
           </label>
+          {page === "poles" && (
+          <>
           <h2>Poles</h2>
           <div className="cards">
             {visiblePoles.map((pole) => (
@@ -1405,7 +1514,7 @@ export function AppShell() {
                 <p>{pole.address}</p>
                 <div className="muted">{pole.latitude.toFixed(5)}, {pole.longitude.toFixed(5)}</div>
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectPole(pole.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectPole(pole.id); router.push(`/map?pole=${pole.id}`); }}>Map</button>
                   <button className="btn" onClick={() => setPoleForm(pole)}>Edit</button>
                   <button
                     className="btn danger"
@@ -1429,7 +1538,11 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>Splice cases, cabinets, and sites</h2>
+          </>
+          )}
+          {page === "locations" && (
+          <>
+          <h2>Splice cases, cabinets, and sites</h2>
           <div className="cards">
             {visibleLocations.map((location) => (
               <div
@@ -1453,7 +1566,7 @@ export function AppShell() {
                 <p>{location.address}</p>
                 <div className="muted">{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</div>
                 <div className="row-actions" onClick={(event) => event.stopPropagation()}>
-                  <button className="btn" onClick={() => { selectLocation(location.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectLocation(location.id); router.push(`/map?location=${location.id}`); }}>Map</button>
                   <button className="btn" onClick={() => setLocationForm(location)}>Edit</button>
                   <button className="btn" onClick={() => setSplitterForm({ host_location_id: location.id, size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8" })}>Add PON splitter</button>
                   <button
@@ -1462,7 +1575,7 @@ export function AppShell() {
                       askConfirm(
                         "Delete this location?",
                         location.is_sample
-                          ? "Sample fiber records, panels, and PON splitters at this site will also be removed. Records you added yourself stay in place."
+                          ? "This deletes the sample location and its related sample records."
                           : "Fiber records at this site must be reassigned or deleted first.",
                         "Delete location",
                         async () => {
@@ -1480,7 +1593,11 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>PON Splitters</h2>
+          </>
+          )}
+          {page === "splitters" && (
+          <>
+          <h2>PON Splitters</h2>
           <div className="cards">
             {visibleSplitters.map((splitter) => (
               <div className="card" key={splitter.id}>
@@ -1505,23 +1622,23 @@ export function AppShell() {
                   ))}
                 </div>
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectLocation(splitter.host_location_id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectLocation(splitter.host_location_id); router.push(`/map?location=${splitter.host_location_id}`); }}>Map</button>
                   <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
                   <button
                     className="btn danger"
-                    onClick={async () => {
+                    onClick={() =>
                       askConfirm(
-                        `Delete PON splitter ${splitter.splitter_id}?`,
-                        "This removes the PON splitter from its host site.",
+                        `Delete ${splitter.splitter_id}?`,
+                        "This removes the PON splitter record.",
                         "Delete PON splitter",
                         async () => {
                           await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
                           await reload();
                           setNoticeKind("ok");
-                          setNotice(`Deleted PON splitter ${splitter.splitter_id}.`);
+                          setNotice(`Deleted ${splitter.splitter_id}.`);
                         },
-                      );
-                    }}
+                      )
+                    }
                   >
                     Delete
                   </button>
@@ -1529,7 +1646,11 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>Cable sheaths and routes</h2>
+          </>
+          )}
+          {page === "routes" && (
+          <>
+          <h2>Cable sheaths and routes</h2>
           <div className="cards">
             {visibleSheaths.map((sheath) => (
               <div className="card" key={sheath.id}>
@@ -1543,7 +1664,7 @@ export function AppShell() {
                   route={sheath.route}
                   cableId={sheath.cable_id}
                   missingLabel="This sheath has no mapped route yet."
-                  onViewPath={() => { selectSheath(sheath.id); setTab("map"); }}
+                  onViewPath={() => { selectSheath(sheath.id); router.push(`/map?sheath=${sheath.id}`); }}
                   onDrawPath={() => drawPathOnMap(sheath)}
                 />
                 <div className="muted">{sheath.route.length} route points</div>
@@ -1553,7 +1674,7 @@ export function AppShell() {
                   </div>
                 )}
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectSheath(sheath.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectSheath(sheath.id); router.push(`/map?sheath=${sheath.id}`); }}>Map</button>
                   <button className="btn" onClick={() => { setSheathForm(sheath); setEditRoute(sheath.route); }}>Edit</button>
                   <button
                     className="btn danger"
@@ -1579,6 +1700,7 @@ export function AppShell() {
           </div>
           </>
           )}
+          </>
         </div>
       )}
 
@@ -1590,7 +1712,7 @@ export function AppShell() {
           onPlaceOnMap={(draft) => {
             setPoleForm(null);
             setPoleFormDraft(draft);
-            setTab("map");
+            router.push("/map?mode=pole");
             setMode("pole");
           }}
         />
@@ -1604,10 +1726,9 @@ export function AppShell() {
           onPlaceOnMap={(draft) => {
             setLocationForm(null);
             setLocationFormDraft(draft);
-            setTab("map");
-            if (draft.site_type === "Splice Case") setMode("splice");
-            else if (draft.site_type === "Fiber Cabinet") setMode("cabinet");
-            else setMode("place");
+            const placeMode = draft.site_type === "Splice Case" ? "splice" : draft.site_type === "Fiber Cabinet" ? "cabinet" : "place";
+            router.push(`/map?mode=${placeMode}`);
+            setMode(placeMode);
           }}
         />
       )}
