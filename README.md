@@ -38,6 +38,7 @@ The first start creates a local database in `.pglite/` and loads the sample Harb
 ## Import and export
 
 - Import uses the same columns as the exports. **Export plant CSV** and **Export CSV** can be edited and imported again with **Import Excel** or **Import CSV**.
+- If an imported row matches an existing record, only the filled-in values that are different are changed. Import does not delete records that are missing from the spreadsheet.
 - The Excel template uses those same export columns.
 - Poles, splice cases, cabinets, patch panels, PON splitters, and sites: plant CSV
 - Locations, poles, PON splitters, and routes: GeoJSON and KML, for Google Earth or Google Maps. Pole placemarks use the pole number as the name.

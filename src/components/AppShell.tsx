@@ -683,12 +683,12 @@ export function AppShell() {
                   try {
                     const body = new FormData();
                     body.append("file", file);
-                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
                       method: "POST",
                       body,
                     });
                     setNoticeKind(result.errors.length ? "error" : "ok");
-                    setNotice(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.slice(0, 4).join(" ")}` : ""}`);
+                    setNotice(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.slice(0, 4).join(" ")}` : ""}`);
                     await reload();
                   } catch (err) {
                     setNoticeKind("error");
@@ -1132,11 +1132,11 @@ export function AppShell() {
                   try {
                     const body = new FormData();
                     body.append("file", file);
-                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
                       method: "POST",
                       body,
                     });
-                    setImportMessage(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    setImportMessage(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
                     await reload();
                   } catch (err) {
                     setImportMessage(err instanceof Error ? err.message : "Could not import that spreadsheet");
@@ -1157,11 +1157,11 @@ export function AppShell() {
                   try {
                     const body = new FormData();
                     body.append("file", file);
-                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
                       method: "POST",
                       body,
                     });
-                    setImportMessage(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    setImportMessage(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
                     await reload();
                   } catch (err) {
                     setImportMessage(err instanceof Error ? err.message : "Could not import that CSV");
