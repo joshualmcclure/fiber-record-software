@@ -783,6 +783,13 @@ export function PanelForm({
               {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
+          <label className="field" style={{ gridColumn: "1 / -1" }}>Z location
+            <textarea
+              value={form.fiber_destination}
+              onChange={(e) => setForm({ ...form, fiber_destination: e.target.value })}
+              placeholder="Cabinet 3, City Hall, or the far-end site"
+            />
+          </label>
           <label className="field">Rack<input value={form.rack} onChange={(e) => setForm({ ...form, rack: e.target.value })} required /></label>
           <label className="field">Panel<input value={form.panel} onChange={(e) => setForm({ ...form, panel: e.target.value })} required /></label>
           <SizePicker
@@ -797,13 +804,6 @@ export function PanelForm({
             onChange={(connector_type) => setForm({ ...form, connector_type })}
           />
           <label className="field" style={{ gridColumn: "1 / -1" }}>Panel description<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
-          <label className="field" style={{ gridColumn: "1 / -1" }}>Where the fiber goes
-            <textarea
-              value={form.fiber_destination}
-              onChange={(e) => setForm({ ...form, fiber_destination: e.target.value })}
-              placeholder="Feeds north along Hwy 515 to Cabinet 3 and City Hall"
-            />
-          </label>
         </div>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">

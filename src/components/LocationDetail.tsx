@@ -134,10 +134,10 @@ export function LocationDetail({
                         onClick={() => onOpenPanel(panel)}
                       >
                         <strong>Panel {panel.panel}</strong>
+                        {panel.fiber_destination && <span>Z location: {panel.fiber_destination}</span>}
                         <span>{occupied}/{panel.port_count} ports occupied</span>
                         <span>{panel.connector_type || "LC/UPC"}</span>
                         {panel.notes && <span>{panel.notes}</span>}
-                        {panel.fiber_destination && <span>Where the fiber goes: {panel.fiber_destination}</span>}
                         <span>
                           {mappedPortCount(panelPortFibers, panel.id)} ports mapped to sheath fibers
                         </span>

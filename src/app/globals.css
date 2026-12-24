@@ -138,6 +138,13 @@ a.tab {
   font-size: 13px;
 }
 
+.panel-place {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  color: var(--text);
+}
+
 .btn.gold {
   background: #3a2d0d;
   border-color: var(--gold);

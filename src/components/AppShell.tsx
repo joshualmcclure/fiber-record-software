@@ -1315,6 +1315,12 @@ export function AppShell() {
           </div>
           <div className="legend">
             <span>Click a spare port to add a fiber. Click an occupied port to show its mapped path distance.</span>
+            {panelLocationId && (
+              <div className="panel-place">
+                <span>{locations.find((location) => String(location.id) === panelLocationId)?.name}</span>
+                {selectedPanel?.fiber_destination && <span>Z location: {selectedPanel.fiber_destination}</span>}
+              </div>
+            )}
             {panelLocationId && panelRack && panelPanel && (
               <span>
                 Panel size: {selectedPanel ? `${selectedPanel.port_count} ports` : "not configured, showing 24 ports"}
@@ -1322,7 +1328,6 @@ export function AppShell() {
               </span>
             )}
             {selectedPanel?.notes && <span>Panel description: {selectedPanel.notes}</span>}
-            {selectedPanel?.fiber_destination && <span>Where the fiber goes: {selectedPanel.fiber_destination}</span>}
             {selectedPanel && tiesForPanel(panelTies, selectedPanel.id).map((tie) => (
               <span key={tie.id}>
                 Tied to {tie.a_panel_id === selectedPanel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
@@ -1435,10 +1440,10 @@ export function AppShell() {
                   {visiblePanels.map((panel) => (
                     <div className="card" key={panel.id}>
                       <h3>{panel.location_name}</h3>
+                      {panel.fiber_destination && <div className="panel-destination">Z location: {panel.fiber_destination}</div>}
                       <div className="muted">Rack {panel.rack} · Panel {panel.panel}</div>
                       <p>{panel.port_count} ports · {panel.connector_type || "LC/UPC"}</p>
                       {panel.notes && <div className="muted">Panel description: {panel.notes}</div>}
-                      {panel.fiber_destination && <div className="panel-destination">Where the fiber goes: {panel.fiber_destination}</div>}
                       <div className="row-actions">
                         <button
                           className="btn"
