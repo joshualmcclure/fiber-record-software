@@ -37,7 +37,7 @@ The first start creates a local database in `.pglite/` and loads the sample Harb
 
 ## Import and export
 
-- Excel import: download the Excel template, fill the Locations, Poles, Patch Panels, Routes, PON Splitters, and Fiber Records sheets, then use **Import Excel** on Overview or Fiber Records
+- Excel import: download the Excel template, fill the Locations, Poles, Patch Panels, Routes, PON Splitters, and Fiber Records sheets, then use **Import Excel** on Overview or Fiber Records. A plant CSV export can also be imported with **Import Excel**.
 - Fiber records: CSV export and import
 - Poles, splice cases, cabinets, patch panels, PON splitters, and sites: plant CSV
 - Locations, poles, PON splitters, and routes: GeoJSON and KML, for Google Earth or Google Maps. Pole placemarks use the pole number as the name.

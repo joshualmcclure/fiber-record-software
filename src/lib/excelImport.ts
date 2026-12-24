@@ -286,7 +286,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
       location_id: location.id,
       rack: cell(row, "rack"),
       panel: cell(row, "panel"),
-      port_count: cell(row, "port_count", "ports", "panel_size") || "24",
+      port_count: cell(row, "port_count", "ports", "panel_size", "capacity") || "24",
       connector_type: cell(row, "connector_type", "connector") || "LC/UPC",
       notes: cell(row, "notes", "panel_description", "description"),
       fiber_destination: cell(row, "z_location", "fiber_destination"),

@@ -1124,7 +1124,7 @@ export function AppShell() {
               Import Excel
               <input
                 type="file"
-                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,text/csv"
                 hidden
                 onChange={async (event) => {
                   const file = event.target.files?.[0];
