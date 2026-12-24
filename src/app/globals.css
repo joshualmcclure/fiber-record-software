@@ -71,11 +71,13 @@ button { cursor: pointer; }
 }
 
 .brand-mark {
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #f0b429, #3dd6c6);
-  box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset;
+  object-fit: cover;
+  display: block;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
 }
 
 .brand h1 {

@@ -609,7 +609,7 @@ export function AppShell() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark" />
+          <img className="brand-mark" src="/etc-logo.png" alt="ETC" />
           <div>
             <h1>Fiber Record</h1>
             <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
