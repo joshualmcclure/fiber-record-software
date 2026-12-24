@@ -71,11 +71,13 @@ button { cursor: pointer; }
 }
 
 .brand-mark {
-  width: 36px;
-  height: 36px;
+  width: 48px;
+  height: 48px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #f0b429, #3dd6c6);
-  box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset;
+  object-fit: cover;
+  display: block;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
 }
 
 .brand h1 {
@@ -109,12 +111,45 @@ button { cursor: pointer; }
   color: var(--text);
   border-radius: 8px;
   padding: 8px 12px;
+  cursor: pointer;
+}
+
+label.btn {
+  cursor: pointer;
 }
 
 .tab.active, .btn.primary {
   background: #173445;
   border-color: var(--cyan);
   color: #f4fffd;
+}
+
+a.tab {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.menu-toggle { display: none; }
+
+.overview-card {
+  text-decoration: none;
+  color: inherit;
+}
+
+.overview-card p { margin: 0; color: var(--muted); }
+
+.panel-destination {
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.panel-place {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  color: var(--text);
 }
 
 .btn.gold {
@@ -472,6 +507,35 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .port.reserved { border-color: var(--gold); background: #33280d; }
 .port .pos { font-family: var(--font-mono), monospace; font-size: 16px; }
 .port .meta { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.port-fiber {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  color: var(--text);
+  font-size: 11px;
+}
+.port-fiber .color-chip span:last-child { display: none; }
+.panel-fiber-preview {
+  display: grid;
+  gap: 2px;
+  margin-top: 4px;
+}
+.port-fiber-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+  max-height: 42vh;
+  overflow: auto;
+}
+.port-fiber-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
 .port.selected { outline: 2px solid #fff; }
 
 .path-distance {
@@ -695,9 +759,55 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .mini-port.occupied { background: var(--cyan); }
 
 .splitter-face .btn { justify-self: start; margin-top: 4px; }
+
+.splitter-port-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.splitter-port-list.compact {
+  max-height: 160px;
+}
+
+.splitter-port-row,
+.splitter-port-view {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.splitter-port-view span:last-child {
+  color: var(--muted);
+}
+
+.inventory-row .row-actions {
+  margin-top: 6px;
+}
 .muted { color: var(--muted); }
 .error { color: #ffb4b4; }
 .ok { color: #8ef0c8; }
+
+.fiber-count-editor {
+  display: grid;
+  gap: 10px;
+}
+
+.fiber-count-row {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.fiber-count-row .btn.danger {
+  justify-self: start;
+}
 
 .size-presets {
   display: flex;
@@ -737,7 +847,8 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
   .map-layout, .map-layout.collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 1fr) auto; }
   .drawer { border-left: 0; border-top: 1px solid var(--line); max-height: 46vh; height: auto; }
   .filter-grid, .form-grid { grid-template-columns: 1fr 1fr; }
-  .port-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .port-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .port-fiber-list { grid-template-columns: 1fr; }
   .map-controls {
     top: 8px;
     left: 8px;
@@ -774,12 +885,14 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
     width: 100%;
   }
   .brand p { display: none; }
+  .menu-toggle { display: inline-flex; width: 100%; justify-content: center; }
   .tabs {
+    display: none;
     width: 100%;
-    display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 6px;
   }
+  .tabs.open { display: grid; }
   .plant-tabs {
     grid-template-columns: 1fr 1fr;
   }

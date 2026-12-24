@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { execSql, sql } from "./db";
-import type { FiberRecord, FiberView, LatLng, Location, PatchPanel, Pole, Sheath, Splitter } from "./types";
+import type { FiberRecord, FiberView, LatLng, Location, PanelPortFiber, PanelTie, PatchPanel, Pole, Sheath, Splitter } from "./types";
+import { fiberOnPort, padPort, sheathConnectsLocations, tiedEndForPort } from "./panelTies";
+import { normalizeFiberCounts } from "./fiberCounts";
+import { normalizePortLabels } from "./splitterPorts";
 import { normalizeSiteType } from "./types";
 
 function parseRoute(value: unknown): LatLng[] {
@@ -61,6 +64,7 @@ function mapSheath(row: Sheath): Sheath {
   return {
     ...row,
     fiber_count: Number(row.fiber_count),
+    fiber_counts: normalizeFiberCounts(row.fiber_counts, Number(row.fiber_count)),
     from_location_id: row.from_location_id == null ? null : Number(row.from_location_id),
     to_location_id: row.to_location_id == null ? null : Number(row.to_location_id),
     route: parseRoute(row.route),
@@ -207,6 +211,7 @@ export async function createSheath(input: {
   cable_id: string;
   name: string;
   fiber_count: number;
+  fiber_counts: number[];
   cable_type: string;
   status: string;
   overlay_color: string;
@@ -218,13 +223,14 @@ export async function createSheath(input: {
 }): Promise<Sheath> {
   const rows = await sql<Sheath>(
     `insert into sheaths
-      (cable_id, name, fiber_count, cable_type, status, overlay_color, from_location_id, to_location_id, route, pole_ids, notes)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11)
+      (cable_id, name, fiber_count, fiber_counts, cable_type, status, overlay_color, from_location_id, to_location_id, route, pole_ids, notes)
+     values ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12)
      returning *`,
     [
       input.cable_id,
       input.name,
       input.fiber_count,
+      JSON.stringify(input.fiber_counts),
       input.cable_type,
       input.status,
       input.overlay_color,
@@ -244,6 +250,7 @@ export async function updateSheath(
     cable_id: string;
     name: string;
     fiber_count: number;
+    fiber_counts: number[];
     cable_type: string;
     status: string;
     overlay_color: string;
@@ -256,14 +263,15 @@ export async function updateSheath(
 ): Promise<Sheath | null> {
   const rows = await sql<Sheath>(
     `update sheaths set
-      cable_id = $2, name = $3, fiber_count = $4, cable_type = $5, status = $6, overlay_color = $7,
-      from_location_id = $8, to_location_id = $9, route = $10::jsonb, pole_ids = $11::jsonb, notes = $12, updated_at = now()
+      cable_id = $2, name = $3, fiber_count = $4, fiber_counts = $5::jsonb, cable_type = $6, status = $7, overlay_color = $8,
+      from_location_id = $9, to_location_id = $10, route = $11::jsonb, pole_ids = $12::jsonb, notes = $13, updated_at = now()
      where id = $1 returning *`,
     [
       id,
       input.cable_id,
       input.name,
       input.fiber_count,
+      JSON.stringify(input.fiber_counts),
       input.cable_type,
       input.status,
       input.overlay_color,
@@ -343,6 +351,7 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
   );
   const created = await getFiber(Number(rows[0].id));
   if (!created) throw new Error("Fiber record was not created");
+  await syncPortFibersFromFiber(created);
   return created;
 }
 
@@ -377,7 +386,44 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
     ],
   );
   if (!rows[0]) return null;
-  return getFiber(id);
+  const updated = await getFiber(id);
+  if (updated) await syncPortFibersFromFiber(updated);
+  return updated;
+}
+
+async function syncPortFibersFromFiber(fiber: FiberView): Promise<void> {
+  const panels = await listPanels();
+  const ends = [
+    {
+      locationId: fiber.origin_location_id,
+      rack: fiber.origin_rack,
+      panel: fiber.origin_panel,
+      patch: fiber.origin_patch,
+      fiberNumber: fiber.sheath_fiber_number,
+    },
+    {
+      locationId: fiber.term_location_id,
+      rack: fiber.term_rack,
+      panel: fiber.term_panel,
+      patch: fiber.term_patch,
+      fiberNumber: fiber.term_sheath_fiber_number ?? fiber.sheath_fiber_number,
+    },
+  ];
+  for (const end of ends) {
+    if (end.locationId == null || !end.rack || !end.panel || !end.patch || end.fiberNumber == null) continue;
+    if (!/^\d+$/.test(end.patch)) continue;
+    const panel = panels.find(
+      (item) => item.location_id === end.locationId && item.rack === end.rack && item.panel === end.panel,
+    );
+    if (!panel) continue;
+    await sql(
+      `insert into panel_port_fibers (panel_id, port, sheath_id, sheath_fiber_number)
+       values ($1, $2, $3, $4)
+       on conflict (panel_id, port)
+       do update set sheath_id = excluded.sheath_id, sheath_fiber_number = excluded.sheath_fiber_number, updated_at = now()`,
+      [panel.id, Number(end.patch), fiber.sheath_id, end.fiberNumber],
+    );
+  }
 }
 
 export async function deleteFiber(id: number): Promise<boolean> {
@@ -446,10 +492,12 @@ const SPLITTER_SELECT = `
   select s.*,
     l.name as host_location_name,
     l.site_type as host_site_type,
-    sh.cable_id as feeder_cable_id
+    sh.cable_id as feeder_cable_id,
+    fl.name as feed_from_location_name
   from splitters s
   join locations l on l.id = s.host_location_id
   left join sheaths sh on sh.id = s.feeder_sheath_id
+  left join locations fl on fl.id = s.feed_from_location_id
 `;
 
 function mapPanel(row: PatchPanel): PatchPanel {
@@ -458,6 +506,8 @@ function mapPanel(row: PatchPanel): PatchPanel {
     location_id: Number(row.location_id),
     port_count: Number(row.port_count),
     connector_type: row.connector_type || "LC/UPC",
+    notes: row.notes ?? "",
+    fiber_destination: row.fiber_destination ?? "",
   };
 }
 
@@ -467,6 +517,13 @@ function mapSplitter(row: Splitter): Splitter {
     host_location_id: Number(row.host_location_id),
     feeder_sheath_id: row.feeder_sheath_id == null ? null : Number(row.feeder_sheath_id),
     feeder_fiber_number: row.feeder_fiber_number == null ? null : Number(row.feeder_fiber_number),
+    feed_from_location_id: row.feed_from_location_id == null ? null : Number(row.feed_from_location_id),
+    feed_from_location_name: row.feed_from_location_name ?? null,
+    feed_from_custom: row.feed_from_custom ?? "",
+    calix_shelf: row.calix_shelf ?? "",
+    calix_card: row.calix_card ?? "",
+    calix_port: row.calix_port ?? "",
+    port_labels: normalizePortLabels(row.port_labels, row.size),
   };
 }
 
@@ -477,6 +534,7 @@ export type PanelInput = {
   port_count: number;
   connector_type: string;
   notes: string;
+  fiber_destination: string;
 };
 
 export type SplitterInput = {
@@ -489,8 +547,72 @@ export type SplitterInput = {
   slot: string;
   feeder_sheath_id: number | null;
   feeder_fiber_number: number | null;
+  feed_from_location_id: number | null;
+  feed_from_custom: string;
+  calix_shelf: string;
+  calix_card: string;
+  calix_port: string;
+  port_labels: string[];
   notes: string;
 };
+
+export type PanelTieInput = {
+  sheath_id: number | null;
+  a_panel_id: number;
+  b_panel_id: number;
+  a_start_port: number;
+  b_start_port: number;
+  sheath_start_fiber: number;
+  port_count: number;
+  fiber_count: number;
+  fiber_counts: number[];
+  direction: string;
+  notes: string;
+};
+
+const PANEL_TIE_SELECT = `
+  select t.*,
+    s.cable_id,
+    s.name as sheath_name,
+    a.location_id as a_location_id,
+    b.location_id as b_location_id,
+    al.name as a_location_name,
+    bl.name as b_location_name,
+    a.rack as a_rack,
+    b.rack as b_rack,
+    a.panel as a_panel,
+    b.panel as b_panel,
+    a.port_count as a_port_count,
+    b.port_count as b_port_count
+  from panel_ties t
+  left join sheaths s on s.id = t.sheath_id
+  join patch_panels a on a.id = t.a_panel_id
+  join patch_panels b on b.id = t.b_panel_id
+  join locations al on al.id = a.location_id
+  join locations bl on bl.id = b.location_id
+`;
+
+function mapPanelTie(row: PanelTie): PanelTie {
+  return {
+    ...row,
+    sheath_id: row.sheath_id == null ? null : Number(row.sheath_id),
+    cable_id: row.cable_id ?? null,
+    sheath_name: row.sheath_name ?? null,
+    fiber_count: Number(row.fiber_count),
+    fiber_counts: normalizeFiberCounts(row.fiber_counts, Number(row.fiber_count)),
+    direction: row.direction ?? "",
+    a_panel_id: Number(row.a_panel_id),
+    b_panel_id: Number(row.b_panel_id),
+    a_location_id: Number(row.a_location_id),
+    b_location_id: Number(row.b_location_id),
+    a_port_count: Number(row.a_port_count),
+    b_port_count: Number(row.b_port_count),
+    a_start_port: Number(row.a_start_port),
+    b_start_port: Number(row.b_start_port),
+    sheath_start_fiber: Number(row.sheath_start_fiber),
+    port_count: Number(row.port_count),
+  };
+}
 
 export async function listPanels(): Promise<PatchPanel[]> {
   const rows = await sql<PatchPanel>(`${PANEL_SELECT} order by l.name, p.rack, p.panel`);
@@ -504,12 +626,12 @@ export async function getPanel(id: number): Promise<PatchPanel | null> {
 
 export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
   const rows = await sql<{ id: number }>(
-    `insert into patch_panels (location_id, rack, panel, port_count, connector_type, notes)
-     values ($1, $2, $3, $4, $5, $6)
+    `insert into patch_panels (location_id, rack, panel, port_count, connector_type, notes, fiber_destination)
+     values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (location_id, rack, panel)
-     do update set port_count = excluded.port_count, connector_type = excluded.connector_type, notes = excluded.notes, updated_at = now()
+     do update set port_count = excluded.port_count, connector_type = excluded.connector_type, notes = excluded.notes, fiber_destination = excluded.fiber_destination, updated_at = now()
      returning id`,
-    [input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
+    [input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes, input.fiber_destination],
   );
   const saved = await getPanel(Number(rows[0].id));
   if (!saved) throw new Error("Patch panel was not saved");
@@ -519,9 +641,9 @@ export async function upsertPanel(input: PanelInput): Promise<PatchPanel> {
 export async function updatePanel(id: number, input: PanelInput): Promise<PatchPanel | null> {
   const rows = await sql<{ id: number }>(
     `update patch_panels
-     set location_id = $2, rack = $3, panel = $4, port_count = $5, connector_type = $6, notes = $7, updated_at = now()
+     set location_id = $2, rack = $3, panel = $4, port_count = $5, connector_type = $6, notes = $7, fiber_destination = $8, updated_at = now()
      where id = $1 returning id`,
-    [id, input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes],
+    [id, input.location_id, input.rack, input.panel, input.port_count, input.connector_type, input.notes, input.fiber_destination],
   );
   if (!rows[0]) return null;
   return getPanel(id);
@@ -547,6 +669,345 @@ export async function maxAssignedPort(locationId: number, rack: string, panel: s
   }, 0);
 }
 
+function mapPanelPortFiber(row: PanelPortFiber): PanelPortFiber {
+  return {
+    ...row,
+    panel_id: Number(row.panel_id),
+    port: Number(row.port),
+    sheath_id: row.sheath_id == null ? null : Number(row.sheath_id),
+    cable_id: row.cable_id ?? null,
+    sheath_fiber_number: Number(row.sheath_fiber_number),
+  };
+}
+
+export async function listPanelPortFibers(): Promise<PanelPortFiber[]> {
+  const rows = await sql<PanelPortFiber>(
+    `select m.*, s.cable_id
+     from panel_port_fibers m
+     left join sheaths s on s.id = m.sheath_id
+     order by m.panel_id, m.port`,
+  );
+  return rows.map(mapPanelPortFiber);
+}
+
+export async function savePanelPortFibers(
+  panelId: number,
+  sheathId: number | null,
+  ports: { port: number; sheath_fiber_number: number | null }[],
+): Promise<PanelPortFiber[]> {
+  const panel = await getPanel(panelId);
+  if (!panel) throw new Error("Patch panel was not found");
+  if (sheathId != null) {
+    const sheath = await getSheath(sheathId);
+    if (!sheath) throw new Error("Sheath was not found");
+  }
+
+  const sheath = sheathId == null ? null : await getSheath(sheathId);
+  for (const item of ports) {
+    if (!Number.isInteger(item.port) || item.port < 1 || item.port > panel.port_count) {
+      throw new Error(`Port ${item.port} is outside this panel`);
+    }
+    if (item.sheath_fiber_number == null) continue;
+    if (!Number.isInteger(item.sheath_fiber_number) || item.sheath_fiber_number < 1 || item.sheath_fiber_number > 3456) {
+      throw new Error("Sheath fiber number is invalid");
+    }
+    if (sheath && item.sheath_fiber_number > sheath.fiber_count) {
+      throw new Error(`Fiber ${item.sheath_fiber_number} is outside the ${sheath.fiber_count}-fiber cable ${sheath.cable_id}`);
+    }
+  }
+
+  for (const item of ports) {
+    if (item.sheath_fiber_number == null) {
+      await sql("delete from panel_port_fibers where panel_id = $1 and port = $2", [panelId, item.port]);
+      const clearPos = String(item.port).padStart(2, "0");
+      await sql(
+        `update fiber_records
+         set sheath_fiber_number = null, updated_at = now()
+         where origin_location_id = $1 and origin_rack = $2 and origin_panel = $3
+           and (origin_patch = $4 or origin_patch = $5)`,
+        [panel.location_id, panel.rack, panel.panel, clearPos, String(item.port)],
+      );
+      await sql(
+        `update fiber_records
+         set term_sheath_fiber_number = null, updated_at = now()
+         where term_location_id = $1 and term_rack = $2 and term_panel = $3
+           and (term_patch = $4 or term_patch = $5)`,
+        [panel.location_id, panel.rack, panel.panel, clearPos, String(item.port)],
+      );
+      continue;
+    }
+    await sql(
+      `insert into panel_port_fibers (panel_id, port, sheath_id, sheath_fiber_number)
+       values ($1, $2, $3, $4)
+       on conflict (panel_id, port)
+       do update set sheath_id = excluded.sheath_id, sheath_fiber_number = excluded.sheath_fiber_number, updated_at = now()`,
+      [panelId, item.port, sheathId, item.sheath_fiber_number],
+    );
+
+    const pos = String(item.port).padStart(2, "0");
+    await sql(
+      `update fiber_records
+       set sheath_id = coalesce($4, sheath_id),
+           sheath_fiber_number = $5,
+           updated_at = now()
+       where origin_location_id = $1 and origin_rack = $2 and origin_panel = $3
+         and (origin_patch = $6 or origin_patch = $7)`,
+      [panel.location_id, panel.rack, panel.panel, sheathId, item.sheath_fiber_number, pos, String(item.port)],
+    );
+    await sql(
+      `update fiber_records
+       set sheath_id = coalesce($4, sheath_id),
+           term_sheath_fiber_number = $5,
+           updated_at = now()
+       where term_location_id = $1 and term_rack = $2 and term_panel = $3
+         and (term_patch = $6 or term_patch = $7)`,
+      [panel.location_id, panel.rack, panel.panel, sheathId, item.sheath_fiber_number, pos, String(item.port)],
+    );
+  }
+
+  return (await listPanelPortFibers()).filter((item) => item.panel_id === panelId);
+}
+
+export async function listPanelTies(): Promise<PanelTie[]> {
+  const rows = await sql<PanelTie>(`${PANEL_TIE_SELECT} order by al.name, a.rack, a.panel, t.id`);
+  return rows.map(mapPanelTie);
+}
+
+export async function getPanelTie(id: number): Promise<PanelTie | null> {
+  const rows = await sql<PanelTie>(`${PANEL_TIE_SELECT} where t.id = $1`, [id]);
+  return rows[0] ? mapPanelTie(rows[0]) : null;
+}
+
+function rangesOverlap(startA: number, countA: number, startB: number, countB: number): boolean {
+  return startA < startB + countB && startB < startA + countA;
+}
+
+export async function validatePanelTie(input: PanelTieInput, ignoreId?: number): Promise<string | null> {
+  const sheath = input.sheath_id == null ? null : await getSheath(input.sheath_id);
+  const [panelA, panelB, ties] = await Promise.all([
+    getPanel(input.a_panel_id),
+    getPanel(input.b_panel_id),
+    listPanelTies(),
+  ]);
+  if (input.sheath_id != null && !sheath) return "Sheath was not found";
+  if (!panelA || !panelB) return "Both patch panels are required";
+  if (panelA.id === panelB.id) return "Tie two different patch panels";
+  if (panelA.location_id === panelB.location_id) return "Tied panels must be at different locations";
+  if (!input.direction.trim()) return "Route direction is required";
+  if (input.fiber_count < 1 || input.fiber_count > 3456) return "Total fiber count must be between 1 and 3456";
+  if (sheath && !sheathConnectsLocations(sheath.from_location_id, sheath.to_location_id, panelA.location_id, panelB.location_id)) {
+    return `Sheath ${sheath.cable_id} does not run between those panel locations`;
+  }
+  if (input.a_start_port + input.port_count - 1 > panelA.port_count) {
+    return `Panel ${panelA.rack}/${panelA.panel} only has ${panelA.port_count} ports`;
+  }
+  if (input.b_start_port + input.port_count - 1 > panelB.port_count) {
+    return `Panel ${panelB.rack}/${panelB.panel} only has ${panelB.port_count} ports`;
+  }
+  if (input.sheath_start_fiber + input.port_count - 1 > input.fiber_count) {
+    return `This route only has ${input.fiber_count} fibers`;
+  }
+  if (sheath && input.fiber_count > sheath.fiber_count) {
+    return `Sheath ${sheath.cable_id} only has ${sheath.fiber_count} fibers`;
+  }
+  if (sheath && input.sheath_start_fiber + input.port_count - 1 > sheath.fiber_count) {
+    return `Sheath ${sheath.cable_id} only has ${sheath.fiber_count} fibers`;
+  }
+
+  for (const tie of ties) {
+    if (ignoreId != null && tie.id === ignoreId) continue;
+    const panels = [
+      { id: panelA.id, start: input.a_start_port, label: `${panelA.location_name} ${panelA.rack}/${panelA.panel}` },
+      { id: panelB.id, start: input.b_start_port, label: `${panelB.location_name} ${panelB.rack}/${panelB.panel}` },
+    ];
+    for (const panel of panels) {
+      const existingStart =
+        tie.a_panel_id === panel.id ? tie.a_start_port : tie.b_panel_id === panel.id ? tie.b_start_port : null;
+      if (existingStart != null && rangesOverlap(panel.start, input.port_count, existingStart, tie.port_count)) {
+        return `${panel.label} already has a tied port range`;
+      }
+    }
+    if (
+      input.sheath_id != null &&
+      tie.sheath_id === input.sheath_id &&
+      rangesOverlap(input.sheath_start_fiber, input.port_count, tie.sheath_start_fiber, tie.port_count)
+    ) {
+      return `Sheath ${sheath?.cable_id ?? "route"} already has a tied fiber range`;
+    }
+  }
+  return null;
+}
+
+export async function createPanelTie(input: PanelTieInput): Promise<PanelTie> {
+  const rows = await sql<{ id: number }>(
+    `insert into panel_ties (
+      sheath_id, a_panel_id, b_panel_id, a_start_port, b_start_port, sheath_start_fiber, port_count, fiber_count, fiber_counts, direction, notes
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) returning id`,
+    [
+      input.sheath_id,
+      input.a_panel_id,
+      input.b_panel_id,
+      input.a_start_port,
+      input.b_start_port,
+      input.sheath_start_fiber,
+      input.port_count,
+      input.fiber_count,
+      JSON.stringify(input.fiber_counts),
+      input.direction,
+      input.notes,
+    ],
+  );
+  const created = await getPanelTie(Number(rows[0].id));
+  if (!created) throw new Error("Panel tie was not created");
+  return created;
+}
+
+export async function updatePanelTie(id: number, input: PanelTieInput): Promise<PanelTie | null> {
+  const rows = await sql<{ id: number }>(
+    `update panel_ties set
+      sheath_id = $2, a_panel_id = $3, b_panel_id = $4,
+      a_start_port = $5, b_start_port = $6, sheath_start_fiber = $7,
+      port_count = $8, fiber_count = $9, fiber_counts = $10::jsonb, direction = $11, notes = $12, updated_at = now()
+     where id = $1 returning id`,
+    [
+      id,
+      input.sheath_id,
+      input.a_panel_id,
+      input.b_panel_id,
+      input.a_start_port,
+      input.b_start_port,
+      input.sheath_start_fiber,
+      input.port_count,
+      input.fiber_count,
+      JSON.stringify(input.fiber_counts),
+      input.direction,
+      input.notes,
+    ],
+  );
+  if (!rows[0]) return null;
+  return getPanelTie(id);
+}
+
+export async function deletePanelTie(id: number): Promise<boolean> {
+  const rows = await sql<{ id: number }>("delete from panel_ties where id = $1 returning id", [id]);
+  return Boolean(rows[0]);
+}
+
+export async function applyPanelTieToFiber(input: FiberInput, ignoreFiberId?: number): Promise<FiberInput | { error: string }> {
+  const [ties, panels, fibers] = await Promise.all([listPanelTies(), listPanels(), listFibers()]);
+  const tied = tiedEndForPort(
+    ties,
+    panels,
+    input.origin_location_id,
+    input.origin_rack,
+    input.origin_panel,
+    input.origin_patch,
+  );
+  const panel = panels.find(
+    (item) =>
+      item.location_id === input.origin_location_id &&
+      item.rack === input.origin_rack &&
+      item.panel === input.origin_panel,
+  );
+  const portNumber = /^\d+$/.test(input.origin_patch) ? Number(input.origin_patch) : null;
+  const maps = panel && portNumber != null ? await listPanelPortFibers() : [];
+  const mapped = panel && portNumber != null
+    ? maps.find((item) => item.panel_id === panel.id && item.port === portNumber)
+    : undefined;
+
+  if (!tied && !mapped) return input;
+
+  const next: FiberInput = { ...input };
+  if (mapped) {
+    if (next.sheath_id == null && mapped.sheath_id != null) next.sheath_id = mapped.sheath_id;
+    if (next.sheath_fiber_number == null) next.sheath_fiber_number = mapped.sheath_fiber_number;
+  }
+  if (!tied) return next;
+  if (next.sheath_id == null && tied.sheathId != null) next.sheath_id = tied.sheathId;
+  if (next.sheath_fiber_number == null) next.sheath_fiber_number = tied.fiberNumber;
+  if (next.term_sheath_fiber_number == null) next.term_sheath_fiber_number = tied.fiberNumber;
+
+  const termEmpty = next.term_location_id == null && !next.term_rack && !next.term_panel && !next.term_patch;
+  if (termEmpty) {
+    next.term_location_id = tied.farLocationId;
+    next.term_rack = tied.farRack;
+    next.term_panel = tied.farPanel;
+    next.term_patch = tied.farPatch;
+  }
+
+  if (next.term_location_id != null && next.term_rack && next.term_panel && next.term_patch) {
+    const occupied = fiberOnPort(fibers, next.term_location_id, next.term_rack, next.term_panel, next.term_patch);
+    if (occupied && occupied.id !== ignoreFiberId) {
+      return {
+        error: `Far-end port ${tied.farLocationName} ${next.term_rack}/${next.term_panel}/${padPort(next.term_patch)} is already assigned`,
+      };
+    }
+  }
+  if (next.sheath_id != null && next.sheath_fiber_number != null) {
+    const sheathUsed = fibers.find(
+      (fiber) =>
+        fiber.id !== ignoreFiberId &&
+        fiber.sheath_id === next.sheath_id &&
+        (fiber.sheath_fiber_number === next.sheath_fiber_number ||
+          fiber.term_sheath_fiber_number === next.sheath_fiber_number),
+    );
+    if (sheathUsed) {
+      return { error: `Sheath ${tied.cableId ?? "route"} fiber ${next.sheath_fiber_number} is already assigned` };
+    }
+  }
+  return next;
+}
+
+export async function assignTiedPorts(tieId: number): Promise<{ created: number; skipped: number }> {
+  const tie = await getPanelTie(tieId);
+  if (!tie) throw new Error("Panel tie was not found");
+  const [panels, fibers] = await Promise.all([listPanels(), listFibers()]);
+  const panelA = panels.find((panel) => panel.id === tie.a_panel_id);
+  const panelB = panels.find((panel) => panel.id === tie.b_panel_id);
+  if (!panelA || !panelB) throw new Error("Tied panels were not found");
+
+  let created = 0;
+  let skipped = 0;
+  for (let offset = 0; offset < tie.port_count; offset += 1) {
+    const aPatch = padPort(tie.a_start_port + offset);
+    const bPatch = padPort(tie.b_start_port + offset);
+    const fiberNumber = tie.sheath_start_fiber + offset;
+    const occupiedA = fiberOnPort(fibers, panelA.location_id, panelA.rack, panelA.panel, aPatch);
+    const occupiedB = fiberOnPort(fibers, panelB.location_id, panelB.rack, panelB.panel, bPatch);
+    const sheathUsed = tie.sheath_id != null && fibers.some(
+      (fiber) =>
+        fiber.sheath_id === tie.sheath_id &&
+        (fiber.sheath_fiber_number === fiberNumber || fiber.term_sheath_fiber_number === fiberNumber),
+    );
+    if (occupiedA || occupiedB || sheathUsed) {
+      skipped += 1;
+      continue;
+    }
+    const saved = await createFiber({
+      circuit_id: "",
+      customer_id: "",
+      fiber_type: "SMF OS2",
+      connector_type: panelA.connector_type || "LC/UPC",
+      status: "Spare",
+      notes: `Tied ${panelA.location_name} ${panelA.rack}/${panelA.panel}/${aPatch} to ${panelB.location_name} ${panelB.rack}/${panelB.panel}/${bPatch}`,
+      origin_location_id: panelA.location_id,
+      origin_rack: panelA.rack,
+      origin_panel: panelA.panel,
+      origin_patch: aPatch,
+      sheath_id: tie.sheath_id,
+      sheath_fiber_number: fiberNumber,
+      term_location_id: panelB.location_id,
+      term_rack: panelB.rack,
+      term_panel: panelB.panel,
+      term_patch: bPatch,
+      term_sheath_fiber_number: fiberNumber,
+    });
+    fibers.push(saved);
+    created += 1;
+  }
+  return { created, skipped };
+}
+
 export async function listSplitters(): Promise<Splitter[]> {
   const rows = await sql<Splitter>(`${SPLITTER_SELECT} order by s.splitter_id`);
   return rows.map(mapSplitter);
@@ -560,8 +1021,8 @@ export async function getSplitter(id: number): Promise<Splitter | null> {
 export async function createSplitter(input: SplitterInput): Promise<Splitter> {
   const rows = await sql<{ id: number }>(
     `insert into splitters
-      (splitter_id, name, size, host_location_id, rack, panel, slot, feeder_sheath_id, feeder_fiber_number, notes)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+      (splitter_id, name, size, host_location_id, rack, panel, slot, feeder_sheath_id, feeder_fiber_number, feed_from_location_id, feed_from_custom, calix_shelf, calix_card, calix_port, port_labels, notes)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16) returning id`,
     [
       input.splitter_id,
       input.name,
@@ -572,6 +1033,12 @@ export async function createSplitter(input: SplitterInput): Promise<Splitter> {
       input.slot,
       input.feeder_sheath_id,
       input.feeder_fiber_number,
+      input.feed_from_location_id,
+      input.feed_from_custom,
+      input.calix_shelf,
+      input.calix_card,
+      input.calix_port,
+      JSON.stringify(input.port_labels),
       input.notes,
     ],
   );
@@ -584,7 +1051,10 @@ export async function updateSplitter(id: number, input: SplitterInput): Promise<
   const rows = await sql<{ id: number }>(
     `update splitters set
       splitter_id = $2, name = $3, size = $4, host_location_id = $5, rack = $6, panel = $7, slot = $8,
-      feeder_sheath_id = $9, feeder_fiber_number = $10, notes = $11, updated_at = now()
+      feeder_sheath_id = $9, feeder_fiber_number = $10,
+      feed_from_location_id = $11, feed_from_custom = $12,
+      calix_shelf = $13, calix_card = $14, calix_port = $15,
+      port_labels = $16::jsonb, notes = $17, updated_at = now()
      where id = $1 returning id`,
     [
       id,
@@ -597,6 +1067,12 @@ export async function updateSplitter(id: number, input: SplitterInput): Promise<
       input.slot,
       input.feeder_sheath_id,
       input.feeder_fiber_number,
+      input.feed_from_location_id,
+      input.feed_from_custom,
+      input.calix_shelf,
+      input.calix_card,
+      input.calix_port,
+      JSON.stringify(input.port_labels),
       input.notes,
     ],
   );
@@ -636,6 +1112,7 @@ export async function fiberExceedsSheath(sheathId: number | null, fiberNumber: n
 
 export async function clearSampleData(): Promise<void> {
   await execSql(`
+    delete from panel_ties where is_sample = true;
     delete from splitters where is_sample = true;
     delete from patch_panels where is_sample = true;
     delete from fiber_records where is_sample = true;
@@ -668,6 +1145,7 @@ async function mergeKeptLocation(keptId: number, sampleId: number): Promise<void
   await sql("update sheaths set from_location_id = $2 where from_location_id = $1", [keptId, sampleId]);
   await sql("update sheaths set to_location_id = $2 where to_location_id = $1", [keptId, sampleId]);
   await sql("update splitters set host_location_id = $2 where host_location_id = $1", [keptId, sampleId]);
+  await sql("update splitters set feed_from_location_id = $2 where feed_from_location_id = $1", [keptId, sampleId]);
   await sql(
     `update patch_panels as kept
      set location_id = $2
@@ -707,11 +1185,25 @@ export async function reseedSampleData(): Promise<void> {
   const sizes = await readFile("migrations/004_sizes_splitters.sql", "utf8");
   const connectors = await readFile("migrations/005_panel_connector.sql", "utf8");
   const ponLabels = await readFile("migrations/006_pon_splitter_labels.sql", "utf8");
+  const panelTies = await readFile("migrations/007_panel_ties.sql", "utf8");
+  const panelTieRoutes = await readFile("migrations/008_panel_tie_route_info.sql", "utf8");
+  const routeFiberCounts = await readFile("migrations/009_route_fiber_counts.sql", "utf8");
   await execSql(seed);
   await execSql(osp);
   await execSql(sizes);
   await execSql(connectors);
   await execSql(ponLabels);
+  await execSql(panelTies);
+  await execSql(panelTieRoutes);
+  await execSql(routeFiberCounts);
+  const portFibers = await readFile("migrations/010_panel_port_fibers.sql", "utf8");
+  await execSql(portFibers);
+  const splitterPortLabels = await readFile("migrations/011_splitter_port_labels.sql", "utf8");
+  await execSql(splitterPortLabels);
+  const splitterCalix = await readFile("migrations/012_splitter_calix_feeder.sql", "utf8");
+  await execSql(splitterCalix);
+  const panelFiberDestination = await readFile("migrations/013_panel_fiber_destination.sql", "utf8");
+  await execSql(panelFiberDestination);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(
@@ -741,6 +1233,7 @@ export async function reseedSampleData(): Promise<void> {
     if (sample[0]) {
       await sql("update fiber_records set sheath_id = $2 where sheath_id = $1", [sheath.id, sample[0].id]);
       await sql("update splitters set feeder_sheath_id = $2 where feeder_sheath_id = $1", [sheath.id, sample[0].id]);
+      await sql("update panel_ties set sheath_id = $2 where sheath_id = $1", [sheath.id, sample[0].id]);
       await sql("delete from sheaths where id = $1", [sheath.id]);
     } else {
       await sql("update sheaths set cable_id = $2 where id = $1", [sheath.id, sheath.cable_id]);

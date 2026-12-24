@@ -1,10 +1,16 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
-import { FiberForm, LocationForm, PanelForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
+import { sheathFiberForPort } from "@/lib/panelPortFibers";
+import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
+import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { formatFiberCounts } from "@/lib/fiberCounts";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
 import { api, downloadUrl } from "@/lib/client";
@@ -15,6 +21,7 @@ import type {
   FiberView,
   LatLng,
   Location,
+  PanelTie,
   PatchPanel,
   PlantLayer,
   Pole,
@@ -27,7 +34,24 @@ const MapCanvas = dynamic(() => import("@/components/MapCanvas").then((mod) => m
   loading: () => <div className="muted" style={{ padding: 24 }}>Loading map…</div>,
 });
 
-type Tab = "map" | "records" | "panel" | "plant";
+type Page = "overview" | "map" | "records" | "panels" | "locations" | "routes" | "splitters" | "poles";
+
+const NAV_PAGES: { href: string; page: Page; label: string }[] = [
+  { href: "/", page: "overview", label: "Overview" },
+  { href: "/map", page: "map", label: "Map" },
+  { href: "/records", page: "records", label: "Fiber Records" },
+  { href: "/panels", page: "panels", label: "Patch Panels" },
+  { href: "/locations", page: "locations", label: "Locations" },
+  { href: "/routes", page: "routes", label: "Routes" },
+  { href: "/splitters", page: "splitters", label: "PON Splitters" },
+  { href: "/poles", page: "poles", label: "Poles" },
+];
+
+function pageFromPath(pathname: string): Page {
+  const section = pathname.replace(/\/+$/, "").split("/").filter(Boolean)[0] ?? "";
+  const match = NAV_PAGES.find((item) => item.href === (section ? `/${section}` : "/"));
+  return match?.page ?? "overview";
+}
 
 const emptyFilters: FiberFilters = {
   q: "",
@@ -128,7 +152,11 @@ function poleIdsForRoute(route: LatLng[], poles: Pole[]): number[] {
 export function AppShell() {
   const [data, setData] = useState<Bootstrap | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("map");
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const page = pageFromPath(pathname);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [filters, setFilters] = useState<FiberFilters>(emptyFilters);
   const [plantQuery, setPlantQuery] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -149,13 +177,14 @@ export function AppShell() {
   const [sheathForm, setSheathForm] = useState<Partial<Sheath> | null>(null);
   const [fiberForm, setFiberForm] = useState<FiberView | Partial<FiberView> | null>(null);
   const [panelForm, setPanelForm] = useState<Partial<PatchPanel> | null>(null);
+  const [panelTieForm, setPanelTieForm] = useState<PanelTie | Partial<PanelTie> | null>(null);
+  const [panelFiberBatch, setPanelFiberBatch] = useState<PatchPanel | null>(null);
   const [splitterForm, setSplitterForm] = useState<Partial<Splitter> | null>(null);
   const [panelLocationId, setPanelLocationId] = useState("");
   const [panelRack, setPanelRack] = useState("");
   const [panelPanel, setPanelPanel] = useState("");
   const [selectedPort, setSelectedPort] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState("");
-  const [plantSection, setPlantSection] = useState<"records" | "panels">("records");
   const [locationScreenOpen, setLocationScreenOpen] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeKind, setNoticeKind] = useState<"ok" | "error">("ok");
@@ -177,11 +206,65 @@ export function AppShell() {
     reload().catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not load plant data"));
   }, [reload]);
 
+  useEffect(() => {
+    if (page !== "panels") return;
+    const location = searchParams.get("location");
+    const rack = searchParams.get("rack");
+    const panel = searchParams.get("panel");
+    if (location) setPanelLocationId(location);
+    if (rack) setPanelRack(rack);
+    if (panel) setPanelPanel(panel);
+  }, [page, searchParams]);
+
+  useEffect(() => {
+    if (page !== "map" || !data) return;
+    const fiberId = Number(searchParams.get("fiber"));
+    const sheathId = Number(searchParams.get("sheath"));
+    const locationId = Number(searchParams.get("location"));
+    const poleId = Number(searchParams.get("pole"));
+    const modeParam = searchParams.get("mode");
+    if (fiberId) {
+      const fiber = data.fibers.find((item) => item.id === fiberId);
+      if (fiber) {
+        setSelectedFiberId(fiber.id);
+        setSelectedSheathId(fiber.sheath_id);
+        setSelectedLocationId(fiber.origin_location_id);
+        setSelectedPoleId(null);
+        setDrawerOpen(true);
+        const sheath = data.sheaths.find((item) => item.id === fiber.sheath_id);
+        if (sheath) setEditRoute(sheath.route);
+      }
+    } else if (sheathId) {
+      const sheath = data.sheaths.find((item) => item.id === sheathId);
+      if (sheath) {
+        setSelectedSheathId(sheath.id);
+        setSelectedFiberId(null);
+        setSelectedPoleId(null);
+        setFilters((current) => ({ ...current, sheathId: String(sheath.id) }));
+        setEditRoute(sheath.route);
+        setDrawerOpen(true);
+      }
+    } else if (locationId) {
+      setSelectedLocationId(locationId);
+      setSelectedPoleId(null);
+      setDrawerOpen(true);
+    } else if (poleId) {
+      setSelectedPoleId(poleId);
+      setSelectedLocationId(null);
+      setDrawerOpen(true);
+    }
+    if (modeParam === "draw" || modeParam === "edit" || modeParam === "pole" || modeParam === "place" || modeParam === "splice" || modeParam === "cabinet") {
+      setMode(modeParam);
+    }
+  }, [page, searchParams, data]);
+
   const fibers = useMemo(() => data?.fibers ?? [], [data]);
   const locations = useMemo(() => data?.locations ?? [], [data]);
   const poles = useMemo(() => data?.poles ?? [], [data]);
   const sheaths = useMemo(() => data?.sheaths ?? [], [data]);
   const patchPanels = useMemo(() => data?.panels ?? [], [data]);
+  const panelTies = useMemo(() => data?.panelTies ?? [], [data]);
+  const panelPortFibers = useMemo(() => data?.panelPortFibers ?? [], [data]);
   const splitters = useMemo(() => data?.splitters ?? [], [data]);
   const filtered = useMemo(
     () => fibers.filter((fiber) => matchesFilters(fiber, filters, locations, splitters)),
@@ -206,21 +289,21 @@ export function AppShell() {
   );
   const visibleSplitters = splitters.filter((splitter) =>
     !plantNeedle ||
-    [splitter.splitter_id, splitter.name, splitter.size, splitter.host_location_name, splitter.host_site_type, splitter.rack, splitter.panel, splitter.slot, splitter.feeder_cable_id, splitter.feeder_fiber_number, splitter.notes]
+    [splitter.splitter_id, splitter.name, splitter.size, splitter.host_location_name, splitter.host_site_type, splitter.rack, splitter.panel, splitter.slot, splitter.feeder_cable_id, splitter.feeder_fiber_number, splitter.feed_from_location_name, splitter.feed_from_custom, splitter.calix_shelf, splitter.calix_card, splitter.calix_port, splitter.notes]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
   );
   const visibleSheaths = sheaths.filter((sheath) =>
     !plantNeedle ||
-    [sheath.cable_id, sheath.name, sheath.fiber_count, sheath.cable_type, sheath.status, sheath.notes]
+    [sheath.cable_id, sheath.name, sheath.fiber_count, sheath.fiber_counts?.join(" "), sheath.cable_type, sheath.status, sheath.notes]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
   );
   const visiblePanels = patchPanels.filter((panel) =>
     !plantNeedle ||
-    [panel.location_name, panel.rack, panel.panel, panel.port_count, panel.connector_type, panel.notes]
+    [panel.location_name, panel.rack, panel.panel, panel.port_count, panel.connector_type, panel.notes, panel.fiber_destination]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
@@ -298,7 +381,7 @@ export function AppShell() {
     setSelectedSheathId(null);
     setSelectedFiberId(null);
     setDrawerOpen(true);
-    setTab("map");
+    router.push(`/map?location=${saved.id}`);
     await reload();
   }
 
@@ -314,7 +397,7 @@ export function AppShell() {
     setSelectedSheathId(null);
     setSelectedFiberId(null);
     setDrawerOpen(true);
-    setTab("map");
+    router.push(`/map?pole=${saved.id}`);
     await reload();
   }
 
@@ -351,6 +434,28 @@ export function AppShell() {
     await reload();
   }
 
+  async function savePanelTie(value: Record<string, unknown>) {
+    const editing = panelTieForm && "id" in panelTieForm && panelTieForm.id;
+    if (editing) {
+      await api(`/api/panel-ties/${editing}`, { method: "PATCH", body: JSON.stringify(value) });
+    } else {
+      await api("/api/panel-ties", { method: "POST", body: JSON.stringify(value) });
+    }
+    setPanelTieForm(null);
+    await reload();
+  }
+
+  async function assignPanelTie(tie: PanelTie) {
+    const result = await api<{ created: number; skipped: number }>(`/api/panel-ties/${tie.id}/assign`, { method: "POST" });
+    await reload();
+    setNoticeKind("ok");
+    setNotice(
+      result.created
+        ? `Assigned ${result.created} tied port${result.created === 1 ? "" : "s"} on ${panelTieRouteLabel(tie)}.`
+        : `No spare tied ports were available on ${panelTieRouteLabel(tie)}.`,
+    );
+  }
+
   async function saveFiber(value: Record<string, unknown>) {
     const editing = fiberForm && "id" in fiberForm && fiberForm.id;
     if (editing) {
@@ -378,7 +483,7 @@ export function AppShell() {
     setSelectedSheathId(fiber.sheath_id);
     setSelectedLocationId(fiber.origin_location_id);
     setSelectedPoleId(null);
-    setTab("map");
+    router.push(`/map?fiber=${fiber.id}`);
     setDrawerOpen(true);
     const sheath = sheaths.find((item) => item.id === fiber.sheath_id);
     if (sheath) setEditRoute(sheath.route);
@@ -393,24 +498,29 @@ export function AppShell() {
     setSelectedSheathId(routeSheath?.id ?? fiber?.sheath_id ?? null);
     setSelectedPoleId(null);
     setDrawerOpen(true);
-    setTab("map");
+    const params = new URLSearchParams();
+    if (fiber) params.set("fiber", String(fiber.id));
+    if (routeSheath) params.set("sheath", String(routeSheath.id));
+    const query = params.toString();
+    router.push(query ? `/map?${query}` : "/map");
     setMode("select");
     if (routeSheath) setEditRoute(routeSheath.route);
   }
 
   function drawPathOnMap(sheath: Sheath | null) {
-    setTab("map");
     setDrawerOpen(true);
     setSelectedPoleId(null);
     if (!sheath) {
       setMode("draw");
       setDraftRoute([]);
       setDraftPoleIds([]);
+      router.push("/map?mode=draw");
       return;
     }
     setSelectedSheathId(sheath.id);
     setEditRoute(sheath.route);
     setMode("edit");
+    router.push(`/map?sheath=${sheath.id}&mode=edit`);
   }
 
   function selectLocation(id: number) {
@@ -432,7 +542,12 @@ export function AppShell() {
     setSelectedPort(null);
     setSelectedFiberId(null);
     setLocationScreenOpen(false);
-    setTab("panel");
+    const params = new URLSearchParams({
+      location: String(panel.location_id),
+      rack: panel.rack,
+      panel: panel.panel,
+    });
+    router.push(`/panels?${params.toString()}`);
   }
 
   function selectPole(id: number) {
@@ -494,22 +609,25 @@ export function AppShell() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark" />
+          <img className="brand-mark" src="/etc-logo.png" alt="ETC" />
           <div>
             <h1>Fiber Record</h1>
             <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
           </div>
         </div>
-        <nav className="tabs">
-          {([
-            ["map", "Map View"],
-            ["records", "Fiber Records"],
-            ["panel", "Patch Panel"],
-            ["plant", "Locations / Sheaths"],
-          ] as const).map(([id, label]) => (
-            <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
-              {label}
-            </button>
+        <button className="btn menu-toggle" type="button" onClick={() => setMenuOpen((open) => !open)}>
+          {menuOpen ? "Close menu" : "Menu"}
+        </button>
+        <nav className={`tabs ${menuOpen ? "open" : ""}`}>
+          {NAV_PAGES.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`tab ${page === item.page ? "active" : ""}`}
+              onClick={() => setMenuOpen(false)}
+            >
+              {item.label}
+            </Link>
           ))}
         </nav>
       </header>
@@ -529,7 +647,98 @@ export function AppShell() {
 
       {error && <div className="panel-page error">{error}</div>}
 
-      {tab === "map" && (
+      {page === "overview" && (
+        <div className="panel-page">
+          <h2>Plant overview</h2>
+          <p className="muted">Open a category page to work with that part of the plant.</p>
+          <div className="cards overview-cards">
+            {NAV_PAGES.filter((item) => item.page !== "overview").map((item) => {
+              const count =
+                item.page === "map" ? stats.locations
+                : item.page === "records" ? stats.fibers
+                : item.page === "panels" ? patchPanels.length
+                : item.page === "locations" ? stats.locations
+                : item.page === "routes" ? stats.sheaths
+                : item.page === "splitters" ? stats.splitters
+                : stats.poles;
+              return (
+                <Link key={item.href} href={item.href} className="card clickable overview-card">
+                  <h3>{item.label}</h3>
+                  <p>{count} {item.page === "map" ? "sites on the map" : "records"}</p>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="row-actions">
+            <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Download Excel template</button>
+            <label className="btn primary">
+              Import Excel
+              <input
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,text/csv"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setNoticeKind(result.errors.length ? "error" : "ok");
+                    setNotice(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.slice(0, 4).join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setNoticeKind("error");
+                    setNotice(err instanceof Error ? err.message : "Could not import that spreadsheet");
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            {data?.samplePresent ? (
+              <button
+                className="btn danger"
+                onClick={() =>
+                  askConfirm(
+                    "Clear sample data?",
+                    "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
+                    "Clear sample data",
+                    async () => {
+                      await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
+                      setSelectedLocationId(null);
+                      setSelectedPoleId(null);
+                      setSelectedSheathId(null);
+                      setSelectedFiberId(null);
+                      await reload();
+                      setNoticeKind("ok");
+                      setNotice("Sample Harborview plant cleared.");
+                    },
+                  )
+                }
+              >
+                Clear sample data
+              </button>
+            ) : (
+              <button
+                className="btn"
+                onClick={async () => {
+                  await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
+                  await reload();
+                  setNoticeKind("ok");
+                  setNotice("Sample Harborview plant reloaded.");
+                }}
+              >
+                Reload sample data
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {page === "map" && (
         <div className={`map-layout ${drawerOpen ? "" : "collapsed"}`}>
           <div className="map-pane">
             <MapCanvas
@@ -687,6 +896,9 @@ export function AppShell() {
                     {" → "}
                     {selectedFiber.term_location_name || "Dark / open"}
                   </div>
+                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+                  )}
                   <PathDistanceReadout
                     route={routeForSheath(sheathForFiber(selectedFiber))}
                     cableId={selectedFiber.cable_id}
@@ -704,7 +916,7 @@ export function AppShell() {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3>{selectedSheath.cable_id}</h3>
                   <div className="muted">{selectedSheath.name}</div>
-                  <p>{selectedSheath.fiber_count} fibers · {selectedSheath.cable_type} · {selectedSheath.status}</p>
+                  <p>{formatFiberCounts(selectedSheath.fiber_counts?.length ? selectedSheath.fiber_counts : [selectedSheath.fiber_count])} · {selectedSheath.cable_type} · {selectedSheath.status}</p>
                   <div className="muted">
                     Utilization: {fibers.filter((fiber) => fiber.sheath_id === selectedSheath.id).length} / {selectedSheath.fiber_count} fibers assigned
                     {" · "}
@@ -794,6 +1006,8 @@ export function AppShell() {
                     panels={patchPanels}
                     splitters={splitters}
                     fibers={fibers}
+                    panelTies={panelTies}
+                    panelPortFibers={panelPortFibers}
                     onOpenPanel={openPanelMatrix}
                     onAddPanel={() => setPanelForm({
                       location_id: selectedLocation.id,
@@ -805,6 +1019,29 @@ export function AppShell() {
                       size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
                     })}
                     onEditSplitter={(splitter) => setSplitterForm(splitter)}
+                    onAddTie={() => setPanelTieForm({})}
+                    onEditTie={(tie) => setPanelTieForm(tie)}
+                    onAssignTie={(tie) => {
+                      askConfirm(
+                        "Assign spare tied ports?",
+                        `This creates spare fiber records for unused ports on ${panelTieLabel(tie)}. Ports or sheath fibers that are already assigned stay unchanged.`,
+                        "Assign spare ports",
+                        async () => { await assignPanelTie(tie); },
+                      );
+                    }}
+                    onDeleteTie={(tie) => {
+                      askConfirm(
+                        "Delete this panel tie?",
+                        "Fiber records already assigned to those ports stay in place.",
+                        "Delete panel tie",
+                        async () => {
+                          await api(`/api/panel-ties/${tie.id}`, { method: "DELETE" });
+                          await reload();
+                          setNoticeKind("ok");
+                          setNotice("Deleted the panel tie.");
+                        },
+                      );
+                    }}
                   />
                   <div className="row-actions">
                     <button className="btn" onClick={() => setLocationForm(selectedLocation)}>Edit</button>
@@ -842,6 +1079,7 @@ export function AppShell() {
                 <div key={`search-splitter-${splitter.id}`} className="card" style={{ marginBottom: 12 }}>
                   <h3>{splitter.splitter_id}</h3>
                   <div className="muted">{splitter.size} · {splitter.host_location_name}</div>
+                  {splitterFeederLabel(splitter) && <div className="muted">{splitterFeederLabel(splitter)}</div>}
                   <div className="row-actions">
                     <button className="btn" onClick={() => openLocationScreen(splitter.host_location_id)}>Open host</button>
                     <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
@@ -875,12 +1113,38 @@ export function AppShell() {
         </div>
       )}
 
-      {tab === "records" && (
+      {page === "records" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button className="btn primary" onClick={() => setFiberForm({})}>Add fiber record</button>
             <button className="btn" onClick={() => setFilters(emptyFilters)}>Clear filters</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/csv")}>Export CSV</button>
+            <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Excel template</button>
+            <label className="btn">
+              Import Excel
+              <input
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,text/csv"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setImportMessage(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setImportMessage(err instanceof Error ? err.message : "Could not import that spreadsheet");
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </label>
             <label className="btn">
               Import CSV
               <input
@@ -890,14 +1154,18 @@ export function AppShell() {
                 onChange={async (event) => {
                   const file = event.target.files?.[0];
                   if (!file) return;
-                  const text = await file.text();
-                  const result = await api<{ created: number; errors: string[] }>("/api/import/csv", {
-                    method: "POST",
-                    headers: { "content-type": "text/csv" },
-                    body: text,
-                  });
-                  setImportMessage(`Imported ${result.created} records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
-                  await reload();
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; unchanged: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setImportMessage(`Imported ${result.created} new, ${result.updated} updated, and ${result.unchanged} unchanged records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setImportMessage(err instanceof Error ? err.message : "Could not import that CSV");
+                  }
                   event.target.value = "";
                 }}
               />
@@ -915,6 +1183,9 @@ export function AppShell() {
                 {" → "}
                 {selectedFiber.term_location_name || "Dark / open"}
               </div>
+              {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+              )}
               <PathDistanceReadout
                 route={sheathForFiber(selectedFiber)?.route}
                 cableId={selectedFiber.cable_id}
@@ -978,6 +1249,9 @@ export function AppShell() {
                     </td>
                     <td>
                       <div>{fiber.cable_id || "No sheath"}</div>
+                      {tieForFiber(panelTies, patchPanels, fiber) && (
+                        <div className="muted">{panelTieRouteLabel(tieForFiber(panelTies, patchPanels, fiber)!)}</div>
+                      )}
                       <FiberColor fiberNumber={fiber.sheath_fiber_number} />
                     </td>
                     <td>
@@ -1020,7 +1294,7 @@ export function AppShell() {
         </div>
       )}
 
-      {tab === "panel" && (
+      {page === "panels" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button
@@ -1035,6 +1309,14 @@ export function AppShell() {
             >
               Add patch panel
             </button>
+            <button className="btn" onClick={() => setPanelTieForm(selectedPanel ? { a_panel_id: selectedPanel.id } : {})}>
+              Tie panels
+            </button>
+            {selectedPanel && (
+              <button className="btn" onClick={() => setPanelFiberBatch(selectedPanel)}>
+                Batch set fibers
+              </button>
+            )}
             {selectedPanel && (
               <>
                 <button className="btn" onClick={() => setPanelForm(selectedPanel)}>Edit panel</button>
@@ -1091,12 +1373,25 @@ export function AppShell() {
           </div>
           <div className="legend">
             <span>Click a spare port to add a fiber. Click an occupied port to show its mapped path distance.</span>
+            {panelLocationId && (
+              <div className="panel-place">
+                <span>{locations.find((location) => String(location.id) === panelLocationId)?.name}</span>
+                {selectedPanel?.fiber_destination && <span>Z location: {selectedPanel.fiber_destination}</span>}
+              </div>
+            )}
             {panelLocationId && panelRack && panelPanel && (
               <span>
                 Panel size: {selectedPanel ? `${selectedPanel.port_count} ports` : "not configured, showing 24 ports"}
                 {selectedPanel?.connector_type ? ` · Connector: ${selectedPanel.connector_type}` : ""}
               </span>
             )}
+            {selectedPanel?.notes && <span>Panel description: {selectedPanel.notes}</span>}
+            {selectedPanel && tiesForPanel(panelTies, selectedPanel.id).map((tie) => (
+              <span key={tie.id}>
+                Tied to {tie.a_panel_id === selectedPanel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
+                {" "}· {panelTieRouteLabel(tie)}. Assigning a port fills the matching far-end port.
+              </span>
+            ))}
           </div>
           {panelLocationId && panelRack && panelPanel ? (
             <>
@@ -1104,13 +1399,18 @@ export function AppShell() {
                 <div className="card" style={{ marginBottom: 12 }}>
                   <h3>Port {selectedPort} · {selectedFiber.circuit_id || "Assigned fiber"}</h3>
                   <div className="muted">
-                    {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel}
+                    {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel} · Pos {selectedFiber.origin_patch}
                     {" → "}
-                    {selectedFiber.term_location_name || "Dark / open"}
+                    {selectedFiber.term_location_name
+                      ? `${selectedFiber.term_location_name} · Rack ${selectedFiber.term_rack || "—"} · Panel ${selectedFiber.term_panel || "—"} · Pos ${selectedFiber.term_patch || "—"}`
+                      : "Dark / open"}
                   </div>
                   <div className="muted">
                     Sheath {selectedFiber.cable_id || "none"} · Fiber {selectedFiber.sheath_fiber_number ?? "—"} · {selectedFiber.status}
                   </div>
+                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
+                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+                  )}
                   <PathDistanceReadout
                     route={sheathForFiber(selectedFiber)?.route}
                     cableId={selectedFiber.cable_id}
@@ -1150,7 +1450,25 @@ export function AppShell() {
                       }
                     }}
                   >
-                    <div className="pos">{port.pos}</div>
+                    <div className="pos">Pos {port.pos}</div>
+                    {(() => {
+                      const mapped = sheathFiberForPort({
+                        panel: selectedPanel,
+                        port: port.pos,
+                        fiber: port.fiber,
+                        maps: panelPortFibers,
+                        ties: panelTies,
+                        panels: patchPanels,
+                      });
+                      return mapped.fiberNumber != null ? (
+                        <div className="port-fiber">
+                          <FiberColor fiberNumber={mapped.fiberNumber} />
+                          <span>F#{mapped.fiberNumber}</span>
+                        </div>
+                      ) : (
+                        <div className="meta">F# —</div>
+                      );
+                    })()}
                     <div className="meta">{port.fiber ? `${port.fiber.circuit_id || "Assigned"} · ${port.fiber.status}` : "Spare"}</div>
                   </button>
                 ))}
@@ -1159,24 +1477,14 @@ export function AppShell() {
           ) : (
             <p className="muted">Choose a location, rack, and panel to open the port matrix.</p>
           )}
-        </div>
-      )}
-
-      {tab === "plant" && (
-        <div className="panel-page">
-          <div className="tabs plant-tabs">
-            <button className={`tab ${plantSection === "records" ? "active" : ""}`} onClick={() => setPlantSection("records")}>
-              Plant records
-            </button>
-            <button className={`tab ${plantSection === "panels" ? "active" : ""}`} onClick={() => setPlantSection("panels")}>
-              Add Panel
-            </button>
-          </div>
-          {plantSection === "panels" ? (
+          <h2 style={{ marginTop: 24 }}>Patch panel inventory</h2>
             <>
               <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
                 <button className="btn primary" onClick={() => setPanelForm({ port_count: 24, connector_type: "LC/UPC" })}>
                   Add panel
+                </button>
+                <button className="btn" onClick={() => setPanelTieForm({})}>
+                  Tie panels
                 </button>
               </div>
               <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
@@ -1190,9 +1498,10 @@ export function AppShell() {
                   {visiblePanels.map((panel) => (
                     <div className="card" key={panel.id}>
                       <h3>{panel.location_name}</h3>
+                      {panel.fiber_destination && <div className="panel-destination">Z location: {panel.fiber_destination}</div>}
                       <div className="muted">Rack {panel.rack} · Panel {panel.panel}</div>
                       <p>{panel.port_count} ports · {panel.connector_type || "LC/UPC"}</p>
-                      {panel.notes && <div className="muted">{panel.notes}</div>}
+                      {panel.notes && <div className="muted">Panel description: {panel.notes}</div>}
                       <div className="row-actions">
                         <button
                           className="btn"
@@ -1202,7 +1511,7 @@ export function AppShell() {
                             setPanelPanel(panel.panel);
                             setSelectedPort(null);
                             setSelectedFiberId(null);
-                            setTab("panel");
+                            openPanelMatrix(panel);
                           }}
                         >
                           Open ports
@@ -1232,64 +1541,33 @@ export function AppShell() {
                 </div>
               )}
             </>
-          ) : (
+        </div>
+      )}
+
+      {(page === "poles" || page === "locations" || page === "routes" || page === "splitters") && (
+        <div className="panel-page">
           <>
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-            <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>
-            <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
-            <button className="btn primary" onClick={() => setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 })}>Add Fiber Cabinet</button>
-            <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add PON Splitter</button>
-            <button className="btn" onClick={() => setLocationForm({ site_type: "Building" })}>Add location</button>
-            <button className="btn" onClick={() => { setTab("map"); setMode("draw"); setDraftRoute([]); setDraftPoleIds([]); }}>Draw sheath on map</button>
+            {page === "poles" && <button className="btn primary" onClick={() => setPoleForm({})}>Add Pole</button>}
+            {page === "locations" && (
+              <>
+                <button className="btn primary" onClick={() => setLocationForm({ site_type: "Splice Case", mount_type: "Aerial/Pole" })}>Add Splice Case</button>
+                <button className="btn primary" onClick={() => setLocationForm({ site_type: "Fiber Cabinet", mount_type: "Pad", capacity: 144, splitter_slots: 4 })}>Add Fiber Cabinet</button>
+                <button className="btn" onClick={() => setLocationForm({ site_type: "Building" })}>Add location</button>
+              </>
+            )}
+            {page === "splitters" && <button className="btn primary" onClick={() => setSplitterForm({ size: "1x32" })}>Add PON Splitter</button>}
+            {page === "routes" && <button className="btn" onClick={() => drawPathOnMap(null)}>Draw sheath on map</button>}
             <button className="btn" onClick={() => downloadUrl("/api/export/plant-csv")}>Export plant CSV</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/geojson")}>Export GeoJSON</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/kml")}>Export KML</button>
-            {data?.samplePresent ? (
-              <button
-                className="btn danger"
-                onClick={() =>
-                  askConfirm(
-                    "Clear sample data?",
-                    "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
-                    "Clear sample data",
-                    async () => {
-                      await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "clear" }) });
-                      setSelectedLocationId(null);
-                      setSelectedPoleId(null);
-                      setSelectedSheathId(null);
-                      setSelectedFiberId(null);
-                      await reload();
-                      setNoticeKind("ok");
-                      setNotice("Sample Harborview plant cleared.");
-                    },
-                  )
-                }
-              >
-                Clear sample data
-              </button>
-            ) : (
-              <button
-                className="btn gold"
-                onClick={async () => {
-                  try {
-                    await api("/api/sample", { method: "POST", body: JSON.stringify({ action: "reseed" }) });
-                    await reload();
-                    setNoticeKind("ok");
-                    setNotice("Sample Harborview plant loaded.");
-                  } catch (err) {
-                    setNoticeKind("error");
-                    setNotice(err instanceof Error ? err.message : "Could not reload sample data");
-                  }
-                }}
-              >
-                Reload sample data
-              </button>
-            )}
           </div>
           <label className="field" style={{ maxWidth: 420, marginBottom: 16 }}>
-            Search poles, splice cases, cabinets, PON splitters, and sites
-            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Pole number, case ID, cabinet ID, PON splitter ID…" />
+            Search
+            <input value={plantQuery} onChange={(e) => setPlantQuery(e.target.value)} placeholder="Search this page…" />
           </label>
+          {page === "poles" && (
+          <>
           <h2>Poles</h2>
           <div className="cards">
             {visiblePoles.map((pole) => (
@@ -1299,7 +1577,7 @@ export function AppShell() {
                 <p>{pole.address}</p>
                 <div className="muted">{pole.latitude.toFixed(5)}, {pole.longitude.toFixed(5)}</div>
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectPole(pole.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectPole(pole.id); router.push(`/map?pole=${pole.id}`); }}>Map</button>
                   <button className="btn" onClick={() => setPoleForm(pole)}>Edit</button>
                   <button
                     className="btn danger"
@@ -1323,7 +1601,11 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>Splice cases, cabinets, and sites</h2>
+          </>
+          )}
+          {page === "locations" && (
+          <>
+          <h2>Splice cases, cabinets, and sites</h2>
           <div className="cards">
             {visibleLocations.map((location) => (
               <div
@@ -1347,7 +1629,7 @@ export function AppShell() {
                 <p>{location.address}</p>
                 <div className="muted">{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</div>
                 <div className="row-actions" onClick={(event) => event.stopPropagation()}>
-                  <button className="btn" onClick={() => { selectLocation(location.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectLocation(location.id); router.push(`/map?location=${location.id}`); }}>Map</button>
                   <button className="btn" onClick={() => setLocationForm(location)}>Edit</button>
                   <button className="btn" onClick={() => setSplitterForm({ host_location_id: location.id, size: location.site_type === "Fiber Cabinet" ? "1x32" : "1x8" })}>Add PON splitter</button>
                   <button
@@ -1356,7 +1638,7 @@ export function AppShell() {
                       askConfirm(
                         "Delete this location?",
                         location.is_sample
-                          ? "Sample fiber records, panels, and PON splitters at this site will also be removed. Records you added yourself stay in place."
+                          ? "This deletes the sample location and its related sample records."
                           : "Fiber records at this site must be reassigned or deleted first.",
                         "Delete location",
                         async () => {
@@ -1374,7 +1656,11 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>PON Splitters</h2>
+          </>
+          )}
+          {page === "splitters" && (
+          <>
+          <h2>PON Splitters</h2>
           <div className="cards">
             {visibleSplitters.map((splitter) => (
               <div className="card" key={splitter.id}>
@@ -1382,29 +1668,40 @@ export function AppShell() {
                 <div className="muted">{splitter.name || "Unnamed PON splitter"} · {splitter.size}</div>
                 <p>{splitter.host_site_type} · {splitter.host_location_name}</p>
                 <div className="muted">
-                  Rack {splitter.rack || "—"} · Panel {splitter.panel || "—"} · Slot {splitter.slot || "—"}
+                  Rack {splitter.rack || "—"} · Feeder Panel number {splitter.panel || "—"} · Patch panel position {splitter.slot || "—"}
                 </div>
                 {splitter.feeder_cable_id && (
                   <div className="muted">Feeder {splitter.feeder_cable_id} fiber {splitter.feeder_fiber_number ?? "—"}</div>
                 )}
+                {splitterFeederLabel(splitter) && (
+                  <div className="muted">{splitterFeederLabel(splitter)}</div>
+                )}
+                <div className="splitter-port-list compact">
+                  {(splitter.port_labels ?? []).map((label, index) => (
+                    <div key={index} className="splitter-port-view">
+                      <span>Port {index + 1}</span>
+                      <span>{label || "Unlabeled"}</span>
+                    </div>
+                  ))}
+                </div>
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectLocation(splitter.host_location_id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectLocation(splitter.host_location_id); router.push(`/map?location=${splitter.host_location_id}`); }}>Map</button>
                   <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
                   <button
                     className="btn danger"
-                    onClick={async () => {
+                    onClick={() =>
                       askConfirm(
-                        `Delete PON splitter ${splitter.splitter_id}?`,
-                        "This removes the PON splitter from its host site.",
+                        `Delete ${splitter.splitter_id}?`,
+                        "This removes the PON splitter record.",
                         "Delete PON splitter",
                         async () => {
                           await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
                           await reload();
                           setNoticeKind("ok");
-                          setNotice(`Deleted PON splitter ${splitter.splitter_id}.`);
+                          setNotice(`Deleted ${splitter.splitter_id}.`);
                         },
-                      );
-                    }}
+                      )
+                    }
                   >
                     Delete
                   </button>
@@ -1412,13 +1709,17 @@ export function AppShell() {
               </div>
             ))}
           </div>
-          <h2 style={{ marginTop: 24 }}>Cable sheaths and routes</h2>
+          </>
+          )}
+          {page === "routes" && (
+          <>
+          <h2>Cable sheaths and routes</h2>
           <div className="cards">
             {visibleSheaths.map((sheath) => (
               <div className="card" key={sheath.id}>
                 <h3>{sheath.cable_id}</h3>
                 <div className="muted">{sheath.name}</div>
-                <p>{sheath.fiber_count} fibers · {sheath.cable_type} · {sheath.status}</p>
+                <p>{formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · {sheath.cable_type} · {sheath.status}</p>
                 <div className="muted">
                   Utilization: {fibers.filter((fiber) => fiber.sheath_id === sheath.id).length} / {sheath.fiber_count} assigned
                 </div>
@@ -1426,7 +1727,7 @@ export function AppShell() {
                   route={sheath.route}
                   cableId={sheath.cable_id}
                   missingLabel="This sheath has no mapped route yet."
-                  onViewPath={() => { selectSheath(sheath.id); setTab("map"); }}
+                  onViewPath={() => { selectSheath(sheath.id); router.push(`/map?sheath=${sheath.id}`); }}
                   onDrawPath={() => drawPathOnMap(sheath)}
                 />
                 <div className="muted">{sheath.route.length} route points</div>
@@ -1436,7 +1737,7 @@ export function AppShell() {
                   </div>
                 )}
                 <div className="row-actions">
-                  <button className="btn" onClick={() => { selectSheath(sheath.id); setTab("map"); }}>Map</button>
+                  <button className="btn" onClick={() => { selectSheath(sheath.id); router.push(`/map?sheath=${sheath.id}`); }}>Map</button>
                   <button className="btn" onClick={() => { setSheathForm(sheath); setEditRoute(sheath.route); }}>Edit</button>
                   <button
                     className="btn danger"
@@ -1462,6 +1763,7 @@ export function AppShell() {
           </div>
           </>
           )}
+          </>
         </div>
       )}
 
@@ -1473,7 +1775,7 @@ export function AppShell() {
           onPlaceOnMap={(draft) => {
             setPoleForm(null);
             setPoleFormDraft(draft);
-            setTab("map");
+            router.push("/map?mode=pole");
             setMode("pole");
           }}
         />
@@ -1487,10 +1789,9 @@ export function AppShell() {
           onPlaceOnMap={(draft) => {
             setLocationForm(null);
             setLocationFormDraft(draft);
-            setTab("map");
-            if (draft.site_type === "Splice Case") setMode("splice");
-            else if (draft.site_type === "Fiber Cabinet") setMode("cabinet");
-            else setMode("place");
+            const placeMode = draft.site_type === "Splice Case" ? "splice" : draft.site_type === "Fiber Cabinet" ? "cabinet" : "place";
+            router.push(`/map?mode=${placeMode}`);
+            setMode(placeMode);
           }}
         />
       )}
@@ -1523,8 +1824,37 @@ export function AppShell() {
           preset={fiberForm}
           locations={locations}
           sheaths={sheaths}
+          panels={patchPanels}
+          panelTies={panelTies}
+          panelPortFibers={panelPortFibers}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
+        />
+      )}
+      {panelFiberBatch && (
+        <PanelFiberBatchForm
+          panel={panelFiberBatch}
+          sheaths={sheaths}
+          maps={panelPortFibers}
+          onCancel={() => setPanelFiberBatch(null)}
+          onSave={async (value) => {
+            await api(`/api/panels/${panelFiberBatch.id}/port-fibers`, { method: "PUT", body: JSON.stringify(value) });
+            setPanelFiberBatch(null);
+            await reload();
+            setNoticeKind("ok");
+            setNotice(`Saved sheath fiber numbers for ${panelFiberBatch.rack}/${panelFiberBatch.panel}.`);
+          }}
+        />
+      )}
+      {panelTieForm && (
+        <PanelTieForm
+          initial={"id" in panelTieForm && panelTieForm.id ? (panelTieForm as PanelTie) : null}
+          preset={panelTieForm}
+          locations={locations}
+          panels={patchPanels}
+          sheaths={sheaths}
+          onCancel={() => setPanelTieForm(null)}
+          onSave={savePanelTie}
         />
       )}
       {locationScreenOpen && selectedLocation && (
@@ -1548,6 +1878,8 @@ export function AppShell() {
             panels={patchPanels}
             splitters={splitters}
             fibers={fibers}
+            panelTies={panelTies}
+            panelPortFibers={panelPortFibers}
             onOpenPanel={openPanelMatrix}
             onAddPanel={() => setPanelForm({
               location_id: selectedLocation.id,
@@ -1559,6 +1891,29 @@ export function AppShell() {
               size: selectedLocation.site_type === "Fiber Cabinet" ? "1x32" : "1x8",
             })}
             onEditSplitter={(splitter) => setSplitterForm(splitter)}
+            onAddTie={() => setPanelTieForm({})}
+            onEditTie={(tie) => setPanelTieForm(tie)}
+            onAssignTie={(tie) => {
+              askConfirm(
+                "Assign spare tied ports?",
+                `This creates spare fiber records for unused ports on ${panelTieLabel(tie)}. Ports or sheath fibers that are already assigned stay unchanged.`,
+                "Assign spare ports",
+                async () => { await assignPanelTie(tie); },
+              );
+            }}
+            onDeleteTie={(tie) => {
+              askConfirm(
+                "Delete this panel tie?",
+                "Fiber records already assigned to those ports stay in place.",
+                "Delete panel tie",
+                async () => {
+                  await api(`/api/panel-ties/${tie.id}`, { method: "DELETE" });
+                  await reload();
+                  setNoticeKind("ok");
+                  setNotice("Deleted the panel tie.");
+                },
+              );
+            }}
           />
         </div>
       )}

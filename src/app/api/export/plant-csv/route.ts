@@ -28,6 +28,12 @@ const HEADERS = [
   "longitude",
   "notes",
   "connector_type",
+  "port_labels",
+  "feed_from",
+  "calix_shelf",
+  "calix_card",
+  "calix_port",
+  "fiber_destination",
 ];
 
 export async function GET(request: Request) {
@@ -64,6 +70,12 @@ export async function GET(request: Request) {
       pole.longitude,
       pole.notes,
       "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
     ]),
     ...locations.map((location) => [
       location.site_type === "Splice Case"
@@ -93,6 +105,12 @@ export async function GET(request: Request) {
       location.longitude,
       location.notes,
       "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
     ]),
     ...panels.map((panel) => [
       "patch_panel",
@@ -118,6 +136,12 @@ export async function GET(request: Request) {
       "",
       panel.notes,
       panel.connector_type,
+      "",
+      "",
+      "",
+      "",
+      "",
+      panel.fiber_destination,
     ]),
     ...splitters.map((splitter) => [
       "splitter",
@@ -142,6 +166,12 @@ export async function GET(request: Request) {
       "",
       "",
       splitter.notes,
+      "",
+      (splitter.port_labels ?? []).map((label, index) => (label ? `${index + 1}: ${label}` : "")).filter(Boolean).join("; "),
+      splitter.feed_from_location_name || splitter.feed_from_custom || "",
+      splitter.calix_shelf ?? "",
+      splitter.calix_card ?? "",
+      splitter.calix_port ?? "",
       "",
     ]),
   ]);

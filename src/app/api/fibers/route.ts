@@ -1,5 +1,5 @@
 import { badRequest, guard, json } from "@/lib/guard";
-import { createFiber, fiberExceedsSheath, listFibers } from "@/lib/queries";
+import { applyPanelTieToFiber, createFiber, fiberExceedsSheath, listFibers } from "@/lib/queries";
 import { parseFiberBody, readJson } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +17,12 @@ export async function POST(request: Request) {
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseFiberBody(body);
   if ("error" in parsed) return badRequest(parsed.error ?? "Invalid fiber record");
-  const sizeError = await fiberExceedsSheath(parsed.value.sheath_id, parsed.value.sheath_fiber_number);
+  const tied = await applyPanelTieToFiber(parsed.value);
+  if ("error" in tied) return badRequest(tied.error);
+  const sizeError = await fiberExceedsSheath(tied.sheath_id, tied.sheath_fiber_number);
   if (sizeError) return badRequest(sizeError);
   try {
-    return json(await createFiber(parsed.value), 201);
+    return json(await createFiber(tied), 201);
   } catch {
     return badRequest("Could not save the fiber record. Check that the location and sheath still exist.");
   }

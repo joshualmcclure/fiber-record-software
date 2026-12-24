@@ -15,6 +15,7 @@ export const SPLICE_MOUNTS = ["Aerial/Pole", "Vault/Underground", "Pedestal", "H
 export const CABINET_MOUNTS = ["Pad", "Pole", "Wall"] as const;
 
 export const CABLE_SIZES = [6, 12, 24, 48, 72, 96, 144, 288, 432] as const;
+export const ROUTE_DIRECTIONS = ["North", "South", "East", "West", "NE", "NW", "SE", "SW"] as const;
 export const PANEL_SIZES = [6, 12, 24, 48, 72, 96, 144] as const;
 export const CABINET_SIZES = [72, 144, 288, 432, 576, 864] as const;
 export const SPLITTER_SIZES = [
@@ -101,6 +102,7 @@ export type Sheath = {
   cable_id: string;
   name: string;
   fiber_count: number;
+  fiber_counts: number[];
   cable_type: string;
   status: string;
   overlay_color: string;
@@ -154,6 +156,46 @@ export type PatchPanel = {
   port_count: number;
   connector_type: string;
   notes: string;
+  fiber_destination: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PanelPortFiber = {
+  id: number;
+  panel_id: number;
+  port: number;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_fiber_number: number;
+};
+
+export type PanelTie = {
+  id: number;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_name: string | null;
+  fiber_count: number;
+  fiber_counts: number[];
+  direction: string;
+  a_panel_id: number;
+  b_panel_id: number;
+  a_location_id: number;
+  b_location_id: number;
+  a_location_name: string;
+  b_location_name: string;
+  a_rack: string;
+  b_rack: string;
+  a_panel: string;
+  b_panel: string;
+  a_port_count: number;
+  b_port_count: number;
+  a_start_port: number;
+  b_start_port: number;
+  sheath_start_fiber: number;
+  port_count: number;
+  notes: string;
   is_sample: boolean;
   created_at: string;
   updated_at: string;
@@ -173,6 +215,13 @@ export type Splitter = {
   feeder_sheath_id: number | null;
   feeder_cable_id: string | null;
   feeder_fiber_number: number | null;
+  feed_from_location_id: number | null;
+  feed_from_location_name: string | null;
+  feed_from_custom: string;
+  calix_shelf: string;
+  calix_card: string;
+  calix_port: string;
+  port_labels: string[];
   notes: string;
   is_sample: boolean;
   created_at: string;
@@ -185,6 +234,8 @@ export type Bootstrap = {
   sheaths: Sheath[];
   fibers: FiberView[];
   panels: PatchPanel[];
+  panelTies: PanelTie[];
+  panelPortFibers: PanelPortFiber[];
   splitters: Splitter[];
   samplePresent: boolean;
 };
