@@ -24,6 +24,26 @@ export function normalizePortLabels(labels: unknown, size: string): string[] {
   return Array.from({ length: count }, (_, index) => (source[index] ?? "").trim().slice(0, 80));
 }
 
+export function splitterFeederLabel(splitter: {
+  feed_from_location_name?: string | null;
+  feed_from_custom?: string | null;
+  calix_shelf?: string | null;
+  calix_card?: string | null;
+  calix_port?: string | null;
+}): string {
+  const from = splitter.feed_from_location_name || splitter.feed_from_custom || "";
+  const calix = [
+    splitter.calix_shelf ? `Shelf ${splitter.calix_shelf}` : "",
+    splitter.calix_card ? `Card ${splitter.calix_card}` : "",
+    splitter.calix_port ? `Port ${splitter.calix_port}` : "",
+  ].filter(Boolean);
+  const parts = [
+    from ? `Feeds from: ${from}` : "",
+    calix.length ? `Calix ${calix.join(" / ")}` : "",
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
 export function formatPortLabels(labels: string[]): string {
   return labels
     .map((label, index) => (label ? `${index + 1}: ${label}` : ""))

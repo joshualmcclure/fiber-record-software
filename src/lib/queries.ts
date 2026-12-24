@@ -492,10 +492,12 @@ const SPLITTER_SELECT = `
   select s.*,
     l.name as host_location_name,
     l.site_type as host_site_type,
-    sh.cable_id as feeder_cable_id
+    sh.cable_id as feeder_cable_id,
+    fl.name as feed_from_location_name
   from splitters s
   join locations l on l.id = s.host_location_id
   left join sheaths sh on sh.id = s.feeder_sheath_id
+  left join locations fl on fl.id = s.feed_from_location_id
 `;
 
 function mapPanel(row: PatchPanel): PatchPanel {
@@ -513,6 +515,12 @@ function mapSplitter(row: Splitter): Splitter {
     host_location_id: Number(row.host_location_id),
     feeder_sheath_id: row.feeder_sheath_id == null ? null : Number(row.feeder_sheath_id),
     feeder_fiber_number: row.feeder_fiber_number == null ? null : Number(row.feeder_fiber_number),
+    feed_from_location_id: row.feed_from_location_id == null ? null : Number(row.feed_from_location_id),
+    feed_from_location_name: row.feed_from_location_name ?? null,
+    feed_from_custom: row.feed_from_custom ?? "",
+    calix_shelf: row.calix_shelf ?? "",
+    calix_card: row.calix_card ?? "",
+    calix_port: row.calix_port ?? "",
     port_labels: normalizePortLabels(row.port_labels, row.size),
   };
 }
@@ -536,6 +544,11 @@ export type SplitterInput = {
   slot: string;
   feeder_sheath_id: number | null;
   feeder_fiber_number: number | null;
+  feed_from_location_id: number | null;
+  feed_from_custom: string;
+  calix_shelf: string;
+  calix_card: string;
+  calix_port: string;
   port_labels: string[];
   notes: string;
 };
@@ -1005,8 +1018,8 @@ export async function getSplitter(id: number): Promise<Splitter | null> {
 export async function createSplitter(input: SplitterInput): Promise<Splitter> {
   const rows = await sql<{ id: number }>(
     `insert into splitters
-      (splitter_id, name, size, host_location_id, rack, panel, slot, feeder_sheath_id, feeder_fiber_number, port_labels, notes)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11) returning id`,
+      (splitter_id, name, size, host_location_id, rack, panel, slot, feeder_sheath_id, feeder_fiber_number, feed_from_location_id, feed_from_custom, calix_shelf, calix_card, calix_port, port_labels, notes)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16) returning id`,
     [
       input.splitter_id,
       input.name,
@@ -1017,6 +1030,11 @@ export async function createSplitter(input: SplitterInput): Promise<Splitter> {
       input.slot,
       input.feeder_sheath_id,
       input.feeder_fiber_number,
+      input.feed_from_location_id,
+      input.feed_from_custom,
+      input.calix_shelf,
+      input.calix_card,
+      input.calix_port,
       JSON.stringify(input.port_labels),
       input.notes,
     ],
@@ -1030,7 +1048,10 @@ export async function updateSplitter(id: number, input: SplitterInput): Promise<
   const rows = await sql<{ id: number }>(
     `update splitters set
       splitter_id = $2, name = $3, size = $4, host_location_id = $5, rack = $6, panel = $7, slot = $8,
-      feeder_sheath_id = $9, feeder_fiber_number = $10, port_labels = $11::jsonb, notes = $12, updated_at = now()
+      feeder_sheath_id = $9, feeder_fiber_number = $10,
+      feed_from_location_id = $11, feed_from_custom = $12,
+      calix_shelf = $13, calix_card = $14, calix_port = $15,
+      port_labels = $16::jsonb, notes = $17, updated_at = now()
      where id = $1 returning id`,
     [
       id,
@@ -1043,6 +1064,11 @@ export async function updateSplitter(id: number, input: SplitterInput): Promise<
       input.slot,
       input.feeder_sheath_id,
       input.feeder_fiber_number,
+      input.feed_from_location_id,
+      input.feed_from_custom,
+      input.calix_shelf,
+      input.calix_card,
+      input.calix_port,
       JSON.stringify(input.port_labels),
       input.notes,
     ],
@@ -1116,6 +1142,7 @@ async function mergeKeptLocation(keptId: number, sampleId: number): Promise<void
   await sql("update sheaths set from_location_id = $2 where from_location_id = $1", [keptId, sampleId]);
   await sql("update sheaths set to_location_id = $2 where to_location_id = $1", [keptId, sampleId]);
   await sql("update splitters set host_location_id = $2 where host_location_id = $1", [keptId, sampleId]);
+  await sql("update splitters set feed_from_location_id = $2 where feed_from_location_id = $1", [keptId, sampleId]);
   await sql(
     `update patch_panels as kept
      set location_id = $2
@@ -1170,6 +1197,8 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(portFibers);
   const splitterPortLabels = await readFile("migrations/011_splitter_port_labels.sql", "utf8");
   await execSql(splitterPortLabels);
+  const splitterCalix = await readFile("migrations/012_splitter_calix_feeder.sql", "utf8");
+  await execSql(splitterCalix);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(

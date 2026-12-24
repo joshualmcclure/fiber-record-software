@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
 import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
+import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
 import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
 import { formatFiberCounts } from "@/lib/fiberCounts";
@@ -214,7 +215,7 @@ export function AppShell() {
   );
   const visibleSplitters = splitters.filter((splitter) =>
     !plantNeedle ||
-    [splitter.splitter_id, splitter.name, splitter.size, splitter.host_location_name, splitter.host_site_type, splitter.rack, splitter.panel, splitter.slot, splitter.feeder_cable_id, splitter.feeder_fiber_number, splitter.notes]
+    [splitter.splitter_id, splitter.name, splitter.size, splitter.host_location_name, splitter.host_site_type, splitter.rack, splitter.panel, splitter.slot, splitter.feeder_cable_id, splitter.feeder_fiber_number, splitter.feed_from_location_name, splitter.feed_from_custom, splitter.calix_shelf, splitter.calix_card, splitter.calix_port, splitter.notes]
       .join(" ")
       .toLowerCase()
       .includes(plantNeedle),
@@ -900,6 +901,7 @@ export function AppShell() {
                 <div key={`search-splitter-${splitter.id}`} className="card" style={{ marginBottom: 12 }}>
                   <h3>{splitter.splitter_id}</h3>
                   <div className="muted">{splitter.size} · {splitter.host_location_name}</div>
+                  {splitterFeederLabel(splitter) && <div className="muted">{splitterFeederLabel(splitter)}</div>}
                   <div className="row-actions">
                     <button className="btn" onClick={() => openLocationScreen(splitter.host_location_id)}>Open host</button>
                     <button className="btn" onClick={() => setSplitterForm(splitter)}>Edit</button>
@@ -1486,10 +1488,13 @@ export function AppShell() {
                 <div className="muted">{splitter.name || "Unnamed PON splitter"} · {splitter.size}</div>
                 <p>{splitter.host_site_type} · {splitter.host_location_name}</p>
                 <div className="muted">
-                  Rack {splitter.rack || "—"} · Panel {splitter.panel || "—"} · Slot {splitter.slot || "—"}
+                  Rack {splitter.rack || "—"} · Feeder Panel number {splitter.panel || "—"} · Patch panel position {splitter.slot || "—"}
                 </div>
                 {splitter.feeder_cable_id && (
                   <div className="muted">Feeder {splitter.feeder_cable_id} fiber {splitter.feeder_fiber_number ?? "—"}</div>
+                )}
+                {splitterFeederLabel(splitter) && (
+                  <div className="muted">{splitterFeederLabel(splitter)}</div>
                 )}
                 <div className="splitter-port-list compact">
                   {(splitter.port_labels ?? []).map((label, index) => (

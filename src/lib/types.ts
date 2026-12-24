@@ -214,6 +214,12 @@ export type Splitter = {
   feeder_sheath_id: number | null;
   feeder_cable_id: string | null;
   feeder_fiber_number: number | null;
+  feed_from_location_id: number | null;
+  feed_from_location_name: string | null;
+  feed_from_custom: string;
+  calix_shelf: string;
+  calix_card: string;
+  calix_port: string;
   port_labels: string[];
   notes: string;
   is_sample: boolean;

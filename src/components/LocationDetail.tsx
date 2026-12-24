@@ -1,6 +1,7 @@
 "use client";
 
 import { mappedPortCount, sheathFiberForPort } from "@/lib/panelPortFibers";
+import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { panelTieLabel, panelTieRouteLabel, tiesAtLocation, tiesForPanel } from "@/lib/panelTies";
 import type { FiberView, Location, PanelPortFiber, PanelTie, PatchPanel, Splitter } from "@/lib/types";
 
@@ -225,14 +226,15 @@ export function LocationDetail({
                 <span className="splitter-ratio">{splitter.size}</span>
                 <span>
                   {splitter.rack || splitter.panel || splitter.slot
-                    ? `Rack ${splitter.rack || "—"} · Panel ${splitter.panel || "—"} · Slot ${splitter.slot || "—"}`
-                    : "No rack / panel / slot"}
+                    ? `Rack ${splitter.rack || "—"} · Feeder Panel number ${splitter.panel || "—"} · Patch panel position ${splitter.slot || "—"}`
+                    : "No rack / feeder panel number / patch panel position"}
                 </span>
                 <span>
                   {splitter.feeder_cable_id
                     ? `Feeder ${splitter.feeder_cable_id} fiber ${splitter.feeder_fiber_number ?? "—"}`
                     : "No feeder sheath"}
                 </span>
+                {splitterFeederLabel(splitter) && <span>{splitterFeederLabel(splitter)}</span>}
                 <div className="splitter-port-list compact">
                   {(splitter.port_labels?.length ? splitter.port_labels : []).map((label, index) => (
                     <div key={index} className="splitter-port-view">

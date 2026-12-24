@@ -268,6 +268,24 @@ export function parseSplitterBody(body: Record<string, unknown>): { error: strin
   if (feeder_fiber_number != null && (feeder_fiber_number < 1 || feeder_fiber_number > 864)) {
     return { error: "Feeder fiber number is invalid" };
   }
+  const feed_from_location_id =
+    body.feed_from_location_id == null || body.feed_from_location_id === "" ? null : asInt(body.feed_from_location_id);
+  if (body.feed_from_location_id != null && body.feed_from_location_id !== "" && feed_from_location_id == null) {
+    return { error: "Feeds-from location is invalid" };
+  }
+  const calixField = (value: unknown, label: string): string | { error: string } => {
+    const text = asText(value, 40);
+    if (text && !/^[A-Za-z0-9][A-Za-z0-9 ._\/-]{0,39}$/.test(text)) {
+      return { error: `${label} can use letters, numbers, spaces, dots, slashes, or hyphens` };
+    }
+    return text;
+  };
+  const calix_shelf = calixField(body.calix_shelf, "Calix shelf");
+  if (typeof calix_shelf !== "string") return calix_shelf;
+  const calix_card = calixField(body.calix_card, "Calix card");
+  if (typeof calix_card !== "string") return calix_card;
+  const calix_port = calixField(body.calix_port, "Calix port");
+  if (typeof calix_port !== "string") return calix_port;
   return {
     value: {
       splitter_id,
@@ -279,6 +297,11 @@ export function parseSplitterBody(body: Record<string, unknown>): { error: strin
       slot: asText(body.slot, 40),
       feeder_sheath_id,
       feeder_fiber_number,
+      feed_from_location_id,
+      feed_from_custom: asText(body.feed_from_custom, 120),
+      calix_shelf,
+      calix_card,
+      calix_port,
       port_labels: normalizePortLabels(body.port_labels, size),
       notes: asText(body.notes, 2000),
     },

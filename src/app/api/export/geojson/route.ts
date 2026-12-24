@@ -72,6 +72,10 @@ export async function GET(request: Request) {
             feeder_fiber: splitter.feeder_fiber_number,
             notes: splitter.notes,
             port_labels: splitter.port_labels,
+            feed_from: splitter.feed_from_location_name || splitter.feed_from_custom || "",
+            calix_shelf: splitter.calix_shelf,
+            calix_card: splitter.calix_card,
+            calix_port: splitter.calix_port,
           },
         }];
       }),

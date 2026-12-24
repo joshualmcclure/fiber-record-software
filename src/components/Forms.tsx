@@ -830,6 +830,11 @@ export function SplitterForm({
     slot: initial?.slot ?? "",
     feeder_sheath_id: initial?.feeder_sheath_id?.toString() ?? "",
     feeder_fiber_number: initial?.feeder_fiber_number?.toString() ?? "",
+    feed_from_location_id: initial?.feed_from_location_id?.toString() ?? "",
+    feed_from_custom: initial?.feed_from_custom ?? "",
+    calix_shelf: initial?.calix_shelf ?? "",
+    calix_card: initial?.calix_card ?? "",
+    calix_port: initial?.calix_port ?? "",
     notes: initial?.notes ?? "",
     port_labels: normalizePortLabels(initial?.port_labels, initial?.size ?? "1x32"),
   });
@@ -854,6 +859,11 @@ export function SplitterForm({
               host_location_id: Number(form.host_location_id),
               feeder_sheath_id: form.feeder_sheath_id ? Number(form.feeder_sheath_id) : null,
               feeder_fiber_number: form.feeder_fiber_number ? Number(form.feeder_fiber_number) : null,
+              feed_from_location_id: form.feed_from_location_id ? Number(form.feed_from_location_id) : null,
+              feed_from_custom: form.feed_from_custom.trim(),
+              calix_shelf: form.calix_shelf.trim(),
+              calix_card: form.calix_card.trim(),
+              calix_port: form.calix_port.trim(),
               port_labels: normalizePortLabels(form.port_labels, form.size),
             });
           } catch (err) {
@@ -912,8 +922,8 @@ export function SplitterForm({
             </select>
           </label>
           <label className="field">Rack<input value={form.rack} onChange={(e) => setForm({ ...form, rack: e.target.value })} /></label>
-          <label className="field">Panel<input value={form.panel} onChange={(e) => setForm({ ...form, panel: e.target.value })} /></label>
-          <label className="field">Slot<input value={form.slot} onChange={(e) => setForm({ ...form, slot: e.target.value })} /></label>
+          <label className="field">Feeder Panel number<input value={form.panel} onChange={(e) => setForm({ ...form, panel: e.target.value })} placeholder="Feeder panel number" /></label>
+          <label className="field">Patch panel position<input value={form.slot} onChange={(e) => setForm({ ...form, slot: e.target.value })} placeholder="Patch panel position" /></label>
           <label className="field">Feeder sheath
             <select value={form.feeder_sheath_id} onChange={(e) => setForm({ ...form, feeder_sheath_id: e.target.value })}>
               <option value="">None</option>
@@ -926,6 +936,32 @@ export function SplitterForm({
             Feeder fiber number
             <input value={form.feeder_fiber_number} onChange={(e) => setForm({ ...form, feeder_fiber_number: e.target.value })} />
             {feeder && <span className="muted">Cable holds fibers 1–{feeder.fiber_count}</span>}
+          </label>
+          <label className="field">Feeds from location
+            <select value={form.feed_from_location_id} onChange={(e) => setForm({ ...form, feed_from_location_id: e.target.value })}>
+              <option value="">None / custom</option>
+              {locations.map((location) => (
+                <option key={location.id} value={location.id}>
+                  {location.asset_id ? `${location.asset_id} · ${location.name}` : location.name} · {location.site_type}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">Custom feed-from name
+            <input
+              value={form.feed_from_custom}
+              onChange={(e) => setForm({ ...form, feed_from_custom: e.target.value })}
+              placeholder="Optional if the feed location is not listed"
+            />
+          </label>
+          <label className="field">Calix shelf #
+            <input value={form.calix_shelf} onChange={(e) => setForm({ ...form, calix_shelf: e.target.value })} placeholder="1 or A1" />
+          </label>
+          <label className="field">Calix card #
+            <input value={form.calix_card} onChange={(e) => setForm({ ...form, calix_card: e.target.value })} placeholder="2" />
+          </label>
+          <label className="field">Calix port #
+            <input value={form.calix_port} onChange={(e) => setForm({ ...form, calix_port: e.target.value })} placeholder="gpon-1" />
           </label>
           <div className="field splitter-port-labels" style={{ gridColumn: "1 / -1" }}>
             Port labels

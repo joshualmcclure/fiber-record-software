@@ -1,5 +1,6 @@
 import { guard } from "@/lib/guard";
 import { formatFiberCounts } from "@/lib/fiberCounts";
+import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { listLocations, listPoles, listSheaths, listSplitters } from "@/lib/queries";
 import { xmlEscape } from "@/lib/xml";
 
@@ -83,7 +84,7 @@ ${splitters
     if (!host) return "";
     return `    <Placemark>
       <name>${xmlEscape(`${splitter.splitter_id} ${splitter.size}`)}</name>
-      <description>${xmlEscape(`${splitter.size} PON splitter in ${splitter.host_location_name}${(splitter.port_labels ?? []).some(Boolean) ? ` · ${(splitter.port_labels ?? []).map((label, index) => (label ? `${index + 1}: ${label}` : "")).filter(Boolean).join("; ")}` : ""}`)}</description>
+      <description>${xmlEscape(`${splitter.size} PON splitter in ${splitter.host_location_name}${splitterFeederLabel(splitter) ? ` · ${splitterFeederLabel(splitter)}` : ""}${(splitter.port_labels ?? []).some(Boolean) ? ` · ${(splitter.port_labels ?? []).map((label, index) => (label ? `${index + 1}: ${label}` : "")).filter(Boolean).join("; ")}` : ""}`)}</description>
       <Point><coordinates>${host.longitude},${host.latitude},0</coordinates></Point>
     </Placemark>`;
   })
