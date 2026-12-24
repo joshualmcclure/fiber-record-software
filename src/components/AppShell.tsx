@@ -670,6 +670,34 @@ export function AppShell() {
             })}
           </div>
           <div className="row-actions">
+            <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Download Excel template</button>
+            <label className="btn primary">
+              Import Excel
+              <input
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.csv,text/csv"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setNoticeKind(result.errors.length ? "error" : "ok");
+                    setNotice(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.slice(0, 4).join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setNoticeKind("error");
+                    setNotice(err instanceof Error ? err.message : "Could not import that spreadsheet");
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </label>
             {data?.samplePresent ? (
               <button
                 className="btn danger"
@@ -1091,6 +1119,32 @@ export function AppShell() {
             <button className="btn primary" onClick={() => setFiberForm({})}>Add fiber record</button>
             <button className="btn" onClick={() => setFilters(emptyFilters)}>Clear filters</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/csv")}>Export CSV</button>
+            <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Excel template</button>
+            <label className="btn">
+              Import Excel
+              <input
+                type="file"
+                accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                hidden
+                onChange={async (event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setImportMessage(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setImportMessage(err instanceof Error ? err.message : "Could not import that spreadsheet");
+                  }
+                  event.target.value = "";
+                }}
+              />
+            </label>
             <label className="btn">
               Import CSV
               <input
