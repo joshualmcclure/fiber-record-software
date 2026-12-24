@@ -111,6 +111,11 @@ button { cursor: pointer; }
   color: var(--text);
   border-radius: 8px;
   padding: 8px 12px;
+  cursor: pointer;
+}
+
+label.btn {
+  cursor: pointer;
 }
 
 .tab.active, .btn.primary {

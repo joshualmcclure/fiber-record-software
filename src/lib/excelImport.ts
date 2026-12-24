@@ -175,21 +175,22 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
 
   const single = sheets.length === 1 ? tableRows(sheets[0].rows) : [];
   const kindRows = single.filter((row) => cell(row, "kind"));
-  const poles = kindRows.length ? kindRows.filter((row) => /pole/i.test(cell(row, "kind"))) : pickSheet(sheets, "Poles", "Pole");
+  const kindOf = (row: Row) => cell(row, "kind").toLowerCase().replace(/[\s-]+/g, "_");
+  const poles = kindRows.length ? kindRows.filter((row) => kindOf(row) === "pole") : pickSheet(sheets, "Poles", "Pole");
   const locations = kindRows.length
-    ? kindRows.filter((row) => /location|site|splice|cabinet|building|pop|office/i.test(cell(row, "kind")) && !/panel|splitter|fiber/i.test(cell(row, "kind")))
+    ? kindRows.filter((row) => ["location", "site", "splice_case", "fiber_cabinet", "building", "pop", "central_office"].includes(kindOf(row)))
     : pickSheet(sheets, "Locations", "Sites", "Location");
   const panels = kindRows.length
-    ? kindRows.filter((row) => /panel/i.test(cell(row, "kind")))
+    ? kindRows.filter((row) => kindOf(row) === "patch_panel" || kindOf(row) === "panel")
     : pickSheet(sheets, "Patch Panels", "Panels", "Panel");
   const splitters = kindRows.length
-    ? kindRows.filter((row) => /splitter/i.test(cell(row, "kind")))
+    ? kindRows.filter((row) => kindOf(row) === "splitter" || kindOf(row) === "pon_splitter")
     : pickSheet(sheets, "PON Splitters", "Splitters", "Splitter");
   const routes = kindRows.length
-    ? kindRows.filter((row) => /route|sheath|cable/i.test(cell(row, "kind")))
+    ? kindRows.filter((row) => ["route", "sheath", "cable"].includes(kindOf(row)))
     : pickSheet(sheets, "Routes", "Sheaths", "Cables");
   const fibers = kindRows.length
-    ? kindRows.filter((row) => /fiber/i.test(cell(row, "kind")))
+    ? kindRows.filter((row) => ["fiber", "fiber_record", "fiber_records"].includes(kindOf(row)))
     : pickSheet(sheets, "Fiber Records", "Fibers", "Fiber");
 
   const groups = [
@@ -484,60 +485,86 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
   return result;
 }
 
+const PLANT_EXPORT_HEADERS = [
+  "kind",
+  "id",
+  "name",
+  "pole_number",
+  "asset_id",
+  "site_type",
+  "mount_type",
+  "capacity",
+  "splitter_slots",
+  "splitter_size",
+  "host_location",
+  "rack",
+  "panel",
+  "slot",
+  "feeder_cable",
+  "feeder_fiber",
+  "owner",
+  "pole_class",
+  "address",
+  "latitude",
+  "longitude",
+  "notes",
+  "connector_type",
+  "port_labels",
+  "feed_from",
+  "calix_shelf",
+  "calix_card",
+  "calix_port",
+  "fiber_destination",
+];
+
+const FIBER_EXPORT_HEADERS = [
+  "id",
+  "circuit_id",
+  "customer_id",
+  "fiber_type",
+  "connector_type",
+  "status",
+  "origin_location",
+  "origin_rack",
+  "origin_panel",
+  "origin_patch",
+  "sheath_id",
+  "sheath_fiber_number",
+  "fiber_color",
+  "term_location",
+  "term_rack",
+  "term_panel",
+  "term_patch",
+  "term_sheath_fiber_number",
+  "notes",
+];
+
 export function excelTemplateSheets(): SheetTable[] {
   return [
     {
       name: "Instructions",
       rows: [
         ["How to import"],
-        ["Fill one sheet per record type. Keep the header row."],
-        ["Locations and poles need latitude and longitude, or a street address."],
-        ["Routes need a cable ID. If route points are blank, the route is drawn between the from and to locations."],
-        ["Patch panel Z location is the far-end site or path."],
-        ["Re-importing the same pole number, location name, cable ID, splitter ID, panel, or fiber circuit ID updates that record."],
+        ["Use the same columns as Export plant CSV and Export CSV."],
+        ["You can also import those exported CSV files directly."],
+        ["Plant rows use kind: pole, location, splice_case, fiber_cabinet, patch_panel, or splitter."],
+        ["Leave id blank to add a record. Keep the exported id to update that record."],
         ["Delete any sample rows you do not want before importing."],
       ],
     },
     {
-      name: "Locations",
+      name: "Plant",
       rows: [
-        ["name", "site_type", "address", "latitude", "longitude", "asset_id", "mount_type", "pole_number", "capacity", "splitter_slots", "notes"],
-        ["Example Cabinet", "Fiber Cabinet", "100 Main St", "47.6062", "-122.3321", "FDH-99", "Pad", "", "144", "4", "Delete this example row"],
-      ],
-    },
-    {
-      name: "Poles",
-      rows: [
-        ["pole_number", "address", "latitude", "longitude", "owner", "pole_class", "notes"],
-        ["P-900", "100 Main St", "47.6062", "-122.3321", "City", "3", "Delete this example row"],
-      ],
-    },
-    {
-      name: "Patch Panels",
-      rows: [
-        ["location", "rack", "panel", "port_count", "connector_type", "panel_description", "z_location"],
-        ["Example Cabinet", "A1", "P1", "24", "LC/UPC", "Cabinet panel", "City Hall"],
-      ],
-    },
-    {
-      name: "Routes",
-      rows: [
-        ["cable_id", "name", "fiber_counts", "cable_type", "status", "from_location", "to_location", "route", "pole_numbers", "notes"],
-        ["CAB-900", "Example route", "24", "SMF OS2", "Active", "Example Cabinet", "Example Cabinet", "", "", "Delete this example row"],
-      ],
-    },
-    {
-      name: "PON Splitters",
-      rows: [
-        ["splitter_id", "name", "size", "host_location", "rack", "feeder_panel_number", "patch_panel_position", "feed_from", "calix_shelf", "calix_card", "calix_port", "port_labels", "notes"],
-        ["SPL-900", "Example splitter", "1x8", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "1: Customer A", "Delete this example row"],
+        PLANT_EXPORT_HEADERS,
+        ["location", "", "Example Cabinet", "", "FDH-99", "Fiber Cabinet", "Pad", "144", "4", "", "", "", "", "", "", "", "", "", "100 Main St", "47.6062", "-122.3321", "Delete this example row", "", "", "", "", "", "", ""],
+        ["patch_panel", "", "Example Cabinet A1/P1", "", "", "Patch Panel", "", "24", "", "", "Example Cabinet", "A1", "P1", "", "", "", "", "", "", "", "", "Cabinet panel", "LC/UPC", "", "", "", "", "", "City Hall"],
       ],
     },
     {
       name: "Fiber Records",
       rows: [
-        ["circuit_id", "customer_id", "fiber_type", "connector_type", "status", "origin_location", "origin_rack", "origin_panel", "origin_patch", "sheath_id", "sheath_fiber_number", "term_location", "term_rack", "term_panel", "term_patch", "notes"],
-        ["CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "CAB-900", "1", "", "", "", "", "Delete this example row"],
+        FIBER_EXPORT_HEADERS,
+        ["", "CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "", "", "", "", "Delete this example row"],
       ],
     },
   ];

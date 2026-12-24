@@ -1154,14 +1154,18 @@ export function AppShell() {
                 onChange={async (event) => {
                   const file = event.target.files?.[0];
                   if (!file) return;
-                  const text = await file.text();
-                  const result = await api<{ created: number; errors: string[] }>("/api/import/csv", {
-                    method: "POST",
-                    headers: { "content-type": "text/csv" },
-                    body: text,
-                  });
-                  setImportMessage(`Imported ${result.created} records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
-                  await reload();
+                  try {
+                    const body = new FormData();
+                    body.append("file", file);
+                    const result = await api<{ created: number; updated: number; errors: string[] }>("/api/import/excel", {
+                      method: "POST",
+                      body,
+                    });
+                    setImportMessage(`Imported ${result.created} new and ${result.updated} updated records${result.errors.length ? `. ${result.errors.join(" ")}` : ""}`);
+                    await reload();
+                  } catch (err) {
+                    setImportMessage(err instanceof Error ? err.message : "Could not import that CSV");
+                  }
                   event.target.value = "";
                 }}
               />
