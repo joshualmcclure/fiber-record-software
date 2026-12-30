@@ -135,6 +135,60 @@ export function traceCircuitPath(input: {
   return { label, steps: orderedPathSteps(input, seen), sheathIds, route, jumperFeet };
 }
 
+export type OrderedHop = TracePort & { via: string };
+
+export function orderedCircuitHops(input: {
+  panel: PatchPanel;
+  port: string;
+  panels: PatchPanel[];
+  fibers: FiberView[];
+  ties: PanelTie[];
+  jumpers: PortJumper[];
+  sheaths: Sheath[];
+}): OrderedHop[] {
+  const trace = traceCircuitPath(input);
+  const startPort = parsePort(input.port);
+  if (!startPort) return [];
+  const seen = new Set<string>();
+  const queue: TracePort[] = [{
+    panelId: input.panel.id,
+    port: startPort,
+    locationId: input.panel.location_id,
+    rack: input.panel.rack,
+    panel: input.panel.panel,
+  }];
+  while (queue.length) {
+    const current = queue.shift()!;
+    const key = portKey(current.panelId, current.port);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const fiber = input.fibers.find((item) => fiberPorts(item, input.panels).some((port) => port.panelId === current.panelId && port.port === current.port));
+    if (fiber) {
+      for (const next of fiberPorts(fiber, input.panels)) {
+        if (!seen.has(portKey(next.panelId, next.port))) queue.push(next);
+      }
+    }
+    const jumper = jumperForPort(input.jumpers, current.panelId, current.port);
+    if (jumper) {
+      const far = jumperFarEnd(jumper, current.panelId, current.port);
+      const farPanel = input.panels.find((item) => item.id === far.panelId);
+      if (farPanel && !seen.has(portKey(far.panelId, far.port))) {
+        queue.push({ panelId: far.panelId, port: far.port, locationId: farPanel.location_id, rack: farPanel.rack, panel: farPanel.panel });
+      }
+    }
+    const tied = tiedEndForPort(input.ties, input.panels, current.locationId, current.rack, current.panel, String(current.port));
+    if (tied) {
+      const farPanel = input.panels.find((item) => item.id === tied.farPanelId);
+      const farPort = parsePort(tied.farPatch);
+      if (farPanel && farPort && !seen.has(portKey(farPanel.id, farPort))) {
+        queue.push({ panelId: farPanel.id, port: farPort, locationId: farPanel.location_id, rack: farPanel.rack, panel: farPanel.panel });
+      }
+    }
+  }
+  void trace;
+  return orderedHopWalk(input, seen);
+}
+
 function portLabel(port: TracePort): string {
   return `${port.rack}/${port.panel} Port ${padPort(port.port)}`;
 }
@@ -221,6 +275,90 @@ function orderedPathSteps(
     }
   }
   return steps;
+}
+
+function orderedHopWalk(
+  input: {
+    panels: PatchPanel[];
+    fibers: FiberView[];
+    ties: PanelTie[];
+    jumpers: PortJumper[];
+  },
+  keys: Set<string>,
+): OrderedHop[] {
+  const steps = orderedPathSteps(input, keys);
+  void steps;
+  const ports = new Map<string, TracePort>();
+  const edges = new Map<string, { to: string; via: string }[]>();
+  const addPort = (port: TracePort) => {
+    const key = portKey(port.panelId, port.port);
+    if (!keys.has(key)) return;
+    ports.set(key, port);
+    if (!edges.has(key)) edges.set(key, []);
+  };
+  const addEdge = (a: TracePort, b: TracePort, via: string) => {
+    addPort(a);
+    addPort(b);
+    const aKey = portKey(a.panelId, a.port);
+    const bKey = portKey(b.panelId, b.port);
+    if (aKey === bKey) return;
+    edges.get(aKey)?.push({ to: bKey, via });
+    edges.get(bKey)?.push({ to: aKey, via });
+  };
+  for (const fiber of input.fibers) {
+    const fiberPortsOnPath = fiberPorts(fiber, input.panels).filter((port) => keys.has(portKey(port.panelId, port.port)));
+    for (let i = 0; i < fiberPortsOnPath.length; i += 1) {
+      addPort(fiberPortsOnPath[i]);
+      if (i > 0) addEdge(fiberPortsOnPath[i - 1], fiberPortsOnPath[i], "Cable");
+    }
+  }
+  for (const jumper of input.jumpers) {
+    const aPanel = input.panels.find((panel) => panel.id === jumper.a_panel_id);
+    const bPanel = input.panels.find((panel) => panel.id === jumper.b_panel_id);
+    if (!aPanel || !bPanel) continue;
+    addEdge(
+      { panelId: aPanel.id, port: jumper.a_port, locationId: aPanel.location_id, rack: aPanel.rack, panel: aPanel.panel },
+      { panelId: bPanel.id, port: jumper.b_port, locationId: bPanel.location_id, rack: bPanel.rack, panel: bPanel.panel },
+      "Jumper",
+    );
+  }
+  for (const key of keys) {
+    const port = ports.get(key);
+    if (!port) continue;
+    const tied = tiedEndForPort(input.ties, input.panels, port.locationId, port.rack, port.panel, String(port.port));
+    if (!tied) continue;
+    const farPanel = input.panels.find((panel) => panel.id === tied.farPanelId);
+    const farPort = parsePort(tied.farPatch);
+    if (!farPanel || !farPort) continue;
+    addEdge(port, {
+      panelId: farPanel.id,
+      port: farPort,
+      locationId: farPanel.location_id,
+      rack: farPanel.rack,
+      panel: farPanel.panel,
+    }, "Cable");
+  }
+  const start = [...ports.keys()].find((key) => (edges.get(key) ?? []).length <= 1) ?? [...ports.keys()][0];
+  if (!start) return [];
+  const hops: OrderedHop[] = [];
+  const walked = new Set<string>();
+  let current: string | undefined = start;
+  let via = "";
+  while (current && !walked.has(current)) {
+    walked.add(current);
+    const port = ports.get(current);
+    if (port) hops.push({ ...port, via });
+    const next: { to: string; via: string } | undefined = (edges.get(current) ?? []).find((edge) => !walked.has(edge.to));
+    via = next?.via ?? "";
+    current = next?.to;
+  }
+  for (const key of ports.keys()) {
+    if (!walked.has(key)) {
+      const port = ports.get(key);
+      if (port) hops.push({ ...port, via: "" });
+    }
+  }
+  return hops;
 }
 
 export function traceDistanceFeet(trace: PathTrace): number {

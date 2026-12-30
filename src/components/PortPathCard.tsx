@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { PathDistanceReadout } from "@/components/PathDistance";
+import { CircuitExportActions } from "@/components/CircuitExportActions";
 import { padPort } from "@/lib/panelTies";
 import { jumperFarEnd, jumperForPort, traceCircuitPath, type PathTrace } from "@/lib/pathTrace";
 import type { FiberView, Location, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
@@ -92,6 +93,7 @@ export function PortPathCard({
         <button className="btn" type="button" onClick={onAddJumper}>Tie to another port here</button>
         {fiber && <button className="btn" type="button" onClick={onEditFiber}>Edit record</button>}
       </div>
+      <CircuitExportActions fiberId={fiber?.id} label={shownLabel} panelId={panel.id} port={port} />
     </div>
   );
 }

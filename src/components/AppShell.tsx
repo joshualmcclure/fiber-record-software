@@ -12,6 +12,7 @@ import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLo
 import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
 import { jumperForPort } from "@/lib/pathTrace";
 import { PortPathCard } from "@/components/PortPathCard";
+import { CircuitExportActions } from "@/components/CircuitExportActions";
 import { PatchPicker } from "@/components/PatchPicker";
 import { findPanel } from "@/lib/portOccupancy";
 import { formatFiberCounts } from "@/lib/fiberCounts";
@@ -988,6 +989,7 @@ export function AppShell() {
                     onViewPath={() => viewPathOnMap(selectedFiber)}
                     onDrawPath={() => drawPathOnMap(sheathForFiber(selectedFiber))}
                   />
+                  <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
                 </div>
               )}
               {selectedSheath && (
@@ -1284,10 +1286,18 @@ export function AppShell() {
               <div className="row-actions">
                 <button className="btn" onClick={() => setFiberForm(selectedFiber)}>Edit record</button>
               </div>
+              <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
             </div>
           )}
           <div className="filter-grid">
-            <label className="field">Search<input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, PON splitter, cable…" /></label>
+            <label className="field">Search<input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Path label, circuit, pole, PON splitter, cable…" /></label>
+            {(() => {
+              const label = filters.q.trim().toLowerCase();
+              const match = label
+                ? fibers.find((fiber) => (fiber.path_label || fiber.circuit_id).toLowerCase() === label)
+                : null;
+              return match ? <CircuitExportActions fiberId={match.id} label={match.path_label || match.circuit_id} /> : null;
+            })()}
             <label className="field">Location
               <select value={filters.locationId} onChange={(e) => setFilters({ ...filters, locationId: e.target.value })}>
                 <option value="">All locations</option>

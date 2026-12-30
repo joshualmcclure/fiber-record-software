@@ -105,6 +105,7 @@ button { cursor: pointer; }
   margin-bottom: 12px;
 }
 
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .tab, .btn, .chip {
   border: 1px solid var(--line);
   background: var(--bg-panel);
@@ -491,6 +492,28 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-control-attribution { background: rgba(7,16,24,0.8) !important; color: #9bb3c0 !important; }
 
+.circuit-print {
+  background: #fff;
+  color: #111;
+  min-height: 100vh;
+  padding: 24px;
+  font-family: var(--font-sans), "Segoe UI", sans-serif;
+}
+.circuit-print h1 { margin: 0 0 8px; }
+.circuit-print p { margin: 2px 0; }
+.circuit-print table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
+.circuit-print th, .circuit-print td { border: 1px solid #ccc; padding: 6px; text-align: left; vertical-align: top; }
+.circuit-print-actions { margin-bottom: 12px; }
+.circuit-colors { display: inline-flex; align-items: center; gap: 4px; }
+.circuit-swatch { width: 12px; height: 12px; border: 1px solid #333; display: inline-block; }
+@media print {
+  .circuit-print-actions { display: none; }
+  .circuit-print { padding: 0; }
+}
+@media (max-width: 640px) {
+  .circuit-print { padding: 12px; overflow-x: auto; }
+  .circuit-print table { min-width: 720px; }
+}
 .panel-face-wrap { display: grid; gap: 8px; }
 .port-grid {
   display: grid;
