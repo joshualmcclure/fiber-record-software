@@ -142,8 +142,8 @@ export function LocationDetail({
                         className="panel-face"
                         onClick={() => onOpenPanel(panel)}
                       >
-                        <strong>Panel {panel.panel}</strong>
-                        {panel.fiber_destination && <span>Z location: {panel.fiber_destination}</span>}
+                        <strong>{panel.fiber_destination || `Panel ${panel.panel}`}</strong>
+                        <span>Rack {panel.rack} · Panel {panel.panel}</span>
                         <span>{occupied}/{panel.port_count} ports occupied</span>
                         <span>{panel.connector_type || "LC/UPC"}</span>
                         {panel.notes && <span>{panel.notes}</span>}

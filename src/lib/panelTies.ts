@@ -119,30 +119,47 @@ export function fiberOnPort(
   patch: string,
 ): FiberView | null {
   const pos = padPort(patch);
-  return (
-    fibers.find((fiber) => {
-      if (
-        fiber.origin_location_id === locationId &&
-        fiber.origin_rack === rack &&
-        fiber.origin_panel === panel &&
-        padPort(fiber.origin_patch) === pos
-      ) {
-        return true;
-      }
-      if (
-        fiber.term_location_id === locationId &&
-        fiber.term_rack === rack &&
-        fiber.term_panel === panel &&
-        fiber.term_patch != null &&
-        padPort(fiber.term_patch) === pos
-      ) {
-        return true;
-      }
-      return (fiber.path_hops ?? []).some(
-        (hop) => hop.location_id === locationId && hop.rack === rack && hop.panel === panel && padPort(hop.patch) === pos,
-      );
-    }) ?? null
-  );
+  const matches = fibers.filter((fiber) => {
+    if (
+      fiber.origin_location_id === locationId &&
+      fiber.origin_rack === rack &&
+      fiber.origin_panel === panel &&
+      padPort(fiber.origin_patch) === pos
+    ) {
+      return true;
+    }
+    if (
+      fiber.term_location_id === locationId &&
+      fiber.term_rack === rack &&
+      fiber.term_panel === panel &&
+      fiber.term_patch != null &&
+      padPort(fiber.term_patch) === pos
+    ) {
+      return true;
+    }
+    return (fiber.path_hops ?? []).some(
+      (hop) => hop.location_id === locationId && hop.rack === rack && hop.panel === panel && padPort(hop.patch) === pos,
+    );
+  });
+  return matches.find((fiber) => fiber.status !== "Spare") ?? matches[0] ?? null;
+}
+
+export function fiberForTiedPort(
+  fibers: FiberView[],
+  ties: PanelTie[],
+  panels: PatchPanel[],
+  locationId: number,
+  rack: string,
+  panel: string,
+  patch: string,
+): FiberView | null {
+  const direct = fiberOnPort(fibers, locationId, rack, panel, patch);
+  if (direct && direct.status !== "Spare") return direct;
+  const tied = tiedEndForPort(ties, panels, locationId, rack, panel, patch);
+  if (!tied) return direct;
+  const far = fiberOnPort(fibers, tied.farLocationId, tied.farRack, tied.farPanel, tied.farPatch);
+  if (far && far.status !== "Spare") return far;
+  return direct;
 }
 
 export function sheathConnectsLocations(

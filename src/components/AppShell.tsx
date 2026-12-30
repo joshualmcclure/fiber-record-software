@@ -9,7 +9,8 @@ import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, 
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
-import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { fiberForTiedPort, panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { panelChoiceLabel, panelPrimaryLabel, panelSecondaryLabel } from "@/lib/panelLabel";
 import { jumperForPort } from "@/lib/pathTrace";
 import { PortPathCard } from "@/components/PortPathCard";
 import { CircuitExportActions } from "@/components/CircuitExportActions";
@@ -387,9 +388,14 @@ export function AppShell() {
   const ports = useMemo(() => {
     const id = Number(panelLocationId);
     const occupied = new Map<string, FiberView>();
+    const claim = (patch: string, fiber: FiberView) => {
+      const key = padPort(patch);
+      const current = occupied.get(key);
+      if (!current || current.status === "Spare" || fiber.status !== "Spare") occupied.set(key, fiber);
+    };
     for (const fiber of fibers) {
       if (fiber.origin_location_id === id && fiber.origin_rack === panelRack && fiber.origin_panel === panelPanel) {
-        occupied.set(padPort(fiber.origin_patch), fiber);
+        claim(fiber.origin_patch, fiber);
       }
       if (
         fiber.term_location_id === id &&
@@ -397,12 +403,21 @@ export function AppShell() {
         fiber.term_panel === panelPanel &&
         fiber.term_patch
       ) {
-        occupied.set(padPort(fiber.term_patch), fiber);
+        claim(fiber.term_patch, fiber);
       }
       for (const hop of fiber.path_hops ?? []) {
         if (hop.location_id === id && hop.rack === panelRack && hop.panel === panelPanel) {
-          occupied.set(padPort(hop.patch), fiber);
+          claim(hop.patch, fiber);
         }
+      }
+    }
+    const panelForPorts = patchPanels.find(
+      (panel) => panel.location_id === id && panel.rack === panelRack && panel.panel === panelPanel,
+    );
+    if (panelForPorts) {
+      for (let port = 1; port <= panelForPorts.port_count; port += 1) {
+        const shown = fiberForTiedPort(fibers, panelTies, patchPanels, id, panelRack, panelPanel, String(port));
+        if (shown) claim(String(port), shown);
       }
     }
     const configured = patchPanels.find(
@@ -416,7 +431,7 @@ export function AppShell() {
       const pos = String(index + 1).padStart(2, "0");
       return { pos, fiber: occupied.get(pos) ?? occupied.get(String(index + 1)) ?? null };
     });
-  }, [fibers, panelLocationId, panelPanel, panelRack, patchPanels]);
+  }, [fibers, panelLocationId, panelPanel, panelRack, panelTies, patchPanels]);
 
   const selectedPanel = patchPanels.find(
     (panel) =>
@@ -1468,7 +1483,7 @@ export function AppShell() {
                   );
                   return (
                     <option key={panel} value={panel}>
-                      {configured?.connector_type ? `${panel} · ${configured.connector_type}` : panel}
+                      {configured ? panelChoiceLabel(configured) : panel}
                     </option>
                   );
                 })}
@@ -1480,7 +1495,8 @@ export function AppShell() {
             {panelLocationId && (
               <div className="panel-place">
                 <span>{locations.find((location) => String(location.id) === panelLocationId)?.name}</span>
-                {selectedPanel?.fiber_destination && <span>Z location: {selectedPanel.fiber_destination}</span>}
+                {selectedPanel && <span>{panelPrimaryLabel(selectedPanel)}</span>}
+                {selectedPanel && <span className="muted">{panelSecondaryLabel(selectedPanel)}</span>}
               </div>
             )}
             {panelLocationId && panelRack && panelPanel && (
@@ -1641,8 +1657,8 @@ export function AppShell() {
                   {visiblePanels.map((panel) => (
                     <div className="card" key={panel.id}>
                       <h3>{panel.location_name}</h3>
-                      {panel.fiber_destination && <div className="panel-destination">Z location: {panel.fiber_destination}</div>}
-                      <div className="muted">Rack {panel.rack} · Panel {panel.panel}</div>
+                      <div className="panel-destination">{panelPrimaryLabel(panel)}</div>
+                      <div className="muted">{panelSecondaryLabel(panel)}</div>
                       <p>{panel.port_count} ports · {panel.connector_type || "LC/UPC"}</p>
                       {panel.notes && <div className="muted">Panel description: {panel.notes}</div>}
                       <div className="row-actions">

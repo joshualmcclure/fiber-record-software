@@ -163,7 +163,7 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
       hop: String(index + 1),
       location: location?.name ?? "",
       rack: hop.rack,
-      panel: hop.panel,
+      panel: hop.zLocation ? `${hop.zLocation} · ${hop.panel}` : hop.panel,
       port: padPort(hop.port),
       connector: panel?.connector_type || fiber?.connector_type || "",
       splice,

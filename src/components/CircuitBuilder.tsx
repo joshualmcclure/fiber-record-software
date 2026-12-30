@@ -7,6 +7,7 @@ import { pathLengthMeters } from "@/lib/geo";
 import { padPort, tiedEndForPort } from "@/lib/panelTies";
 import { fiberColorInfo } from "@/lib/tia598";
 import { findPanel, portUse } from "@/lib/portOccupancy";
+import { panelPrimaryLabel } from "@/lib/panelLabel";
 import type { CircuitPort, CircuitStop } from "@/lib/circuitBuild";
 import type { FiberView, Location, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
 
@@ -91,12 +92,16 @@ export function CircuitBuilder({
   const summary = useMemo(() => {
     const lines: string[] = [];
     let feet = 0;
+    const hopLabel = (location: string, locationId: string, rack: string, panelName: string, port: string) => {
+      const panel = findPanel(panels, Number(locationId), rack, panelName);
+      return `${location} ${panelPrimaryLabel(panel)} (${rack}/${panelName}) Port ${padPort(port)}`;
+    };
     stops.forEach((stop, index) => {
       const location = locations.find((item) => String(item.id) === stop.location_id)?.name ?? "Location";
-      if (index === 0 && stop.out_port) lines.push(`A ${location} ${stop.out_rack}/${stop.out_panel} Port ${padPort(stop.out_port)}`);
-      if (index > 0 && stop.in_port) lines.push(`IN ${location} ${stop.in_rack}/${stop.in_panel} Port ${padPort(stop.in_port)}`);
-      if (index > 0 && index < stops.length - 1 && stop.out_port) lines.push(`OUT ${location} ${stop.out_rack}/${stop.out_panel} Port ${padPort(stop.out_port)}`);
-      if (index === stops.length - 1 && stop.in_port) lines.push(`Z ${location} ${stop.in_rack}/${stop.in_panel} Port ${padPort(stop.in_port)}`);
+      if (index === 0 && stop.out_port) lines.push(`A ${hopLabel(location, stop.location_id, stop.out_rack, stop.out_panel, stop.out_port)}`);
+      if (index > 0 && stop.in_port) lines.push(`IN ${hopLabel(location, stop.location_id, stop.in_rack, stop.in_panel, stop.in_port)}`);
+      if (index > 0 && index < stops.length - 1 && stop.out_port) lines.push(`OUT ${hopLabel(location, stop.location_id, stop.out_rack, stop.out_panel, stop.out_port)}`);
+      if (index === stops.length - 1 && stop.in_port) lines.push(`Z ${hopLabel(location, stop.location_id, stop.in_rack, stop.in_panel, stop.in_port)}`);
       const out = portOf(stop, "out");
       if (out && index < stops.length - 1) {
         const tied = tiedEndForPort(ties, panels, out.location_id, out.rack, out.panel, out.port);

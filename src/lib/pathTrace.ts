@@ -1,5 +1,5 @@
 import { pathLengthMeters } from "@/lib/geo";
-import { padPort, parsePort, tiedEndForPort } from "@/lib/panelTies";
+import { fiberOnPort, padPort, parsePort, tiedEndForPort } from "@/lib/panelTies";
 import type { FiberView, LatLng, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
 
 export type TracePort = {
@@ -9,6 +9,7 @@ export type TracePort = {
   locationName: string;
   rack: string;
   panel: string;
+  zLocation: string;
 };
 
 export type PathTrace = {
@@ -31,16 +32,16 @@ function fiberPorts(fiber: FiberView, panels: PatchPanel[]): TracePort[] {
   const ports: TracePort[] = [];
   const origin = panelFor(panels, fiber.origin_location_id, fiber.origin_rack, fiber.origin_panel);
   const originPort = parsePort(fiber.origin_patch);
-  if (origin && originPort) ports.push({ panelId: origin.id, port: originPort, locationId: origin.location_id, locationName: origin.location_name, rack: origin.rack, panel: origin.panel });
+  if (origin && originPort) ports.push({ panelId: origin.id, port: originPort, locationId: origin.location_id, locationName: origin.location_name, rack: origin.rack, panel: origin.panel, zLocation: origin.fiber_destination || "" });
   if (fiber.term_location_id && fiber.term_rack && fiber.term_panel && fiber.term_patch) {
     const term = panelFor(panels, fiber.term_location_id, fiber.term_rack, fiber.term_panel);
     const termPort = parsePort(fiber.term_patch);
-    if (term && termPort) ports.push({ panelId: term.id, port: termPort, locationId: term.location_id, locationName: term.location_name, rack: term.rack, panel: term.panel });
+    if (term && termPort) ports.push({ panelId: term.id, port: termPort, locationId: term.location_id, locationName: term.location_name, rack: term.rack, panel: term.panel, zLocation: term.fiber_destination || "" });
   }
   for (const hop of fiber.path_hops ?? []) {
     const panel = panelFor(panels, hop.location_id, hop.rack, hop.panel);
     const port = parsePort(hop.patch);
-    if (panel && port) ports.push({ panelId: panel.id, port, locationId: panel.location_id, locationName: panel.location_name, rack: panel.rack, panel: panel.panel });
+    if (panel && port) ports.push({ panelId: panel.id, port, locationId: panel.location_id, locationName: panel.location_name, rack: panel.rack, panel: panel.panel, zLocation: panel.fiber_destination || "" });
   }
   return ports;
 }
@@ -79,6 +80,7 @@ export function traceCircuitPath(input: {
     locationName: input.panel.location_name,
     rack: input.panel.rack,
     panel: input.panel.panel,
+    zLocation: input.panel.fiber_destination || "",
   }];
   const steps: string[] = [];
   const sheathIds: number[] = [];
@@ -93,7 +95,7 @@ export function traceCircuitPath(input: {
     seen.add(key);
     steps.push(`${current.rack}/${current.panel} Port ${padPort(current.port)}`);
 
-    const fiber = input.fibers.find((item) => fiberPorts(item, input.panels).some((port) => port.panelId === current.panelId && port.port === current.port));
+    const fiber = fiberOnPort(input.fibers, current.locationId, current.rack, current.panel, String(current.port));
     if (fiber) {
       label = label || fiber.path_label || fiber.circuit_id;
       if (fiber.sheath_id && !sheathIds.includes(fiber.sheath_id)) {
@@ -114,7 +116,7 @@ export function traceCircuitPath(input: {
       if (farPanel && !seen.has(portKey(far.panelId, far.port))) {
         jumperFeet += jumper.length_feet ?? 0;
         steps.push(`Jumpered to ${far.rack}/${far.panel} Port ${padPort(far.port)}`);
-        queue.push({ panelId: far.panelId, port: far.port, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel });
+        queue.push({ panelId: far.panelId, port: far.port, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel, zLocation: farPanel.fiber_destination || "" });
       }
     }
 
@@ -129,7 +131,7 @@ export function traceCircuitPath(input: {
       const farPort = parsePort(tied.farPatch);
       if (farPanel && farPort && !seen.has(portKey(farPanel.id, farPort))) {
         steps.push(`Tied to ${tied.farLocationName} ${tied.farRack}/${tied.farPanel} Port ${tied.farPatch}`);
-        queue.push({ panelId: farPanel.id, port: farPort, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel });
+        queue.push({ panelId: farPanel.id, port: farPort, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel, zLocation: farPanel.fiber_destination || "" });
       }
     }
   }
@@ -159,13 +161,14 @@ export function orderedCircuitHops(input: {
     locationName: input.panel.location_name,
     rack: input.panel.rack,
     panel: input.panel.panel,
+    zLocation: input.panel.fiber_destination || "",
   }];
   while (queue.length) {
     const current = queue.shift()!;
     const key = portKey(current.panelId, current.port);
     if (seen.has(key)) continue;
     seen.add(key);
-    const fiber = input.fibers.find((item) => fiberPorts(item, input.panels).some((port) => port.panelId === current.panelId && port.port === current.port));
+    const fiber = fiberOnPort(input.fibers, current.locationId, current.rack, current.panel, String(current.port));
     if (fiber) {
       for (const next of fiberPorts(fiber, input.panels)) {
         if (!seen.has(portKey(next.panelId, next.port))) queue.push(next);
@@ -176,7 +179,7 @@ export function orderedCircuitHops(input: {
       const far = jumperFarEnd(jumper, current.panelId, current.port);
       const farPanel = input.panels.find((item) => item.id === far.panelId);
       if (farPanel && !seen.has(portKey(far.panelId, far.port))) {
-        queue.push({ panelId: far.panelId, port: far.port, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel });
+        queue.push({ panelId: far.panelId, port: far.port, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel, zLocation: farPanel.fiber_destination || "" });
       }
     }
     const tied = tiedEndForPort(input.ties, input.panels, current.locationId, current.rack, current.panel, String(current.port));
@@ -184,7 +187,7 @@ export function orderedCircuitHops(input: {
       const farPanel = input.panels.find((item) => item.id === tied.farPanelId);
       const farPort = parsePort(tied.farPatch);
       if (farPanel && farPort && !seen.has(portKey(farPanel.id, farPort))) {
-        queue.push({ panelId: farPanel.id, port: farPort, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel });
+        queue.push({ panelId: farPanel.id, port: farPort, locationId: farPanel.location_id, locationName: farPanel.location_name, rack: farPanel.rack, panel: farPanel.panel, zLocation: farPanel.fiber_destination || "" });
       }
     }
   }
@@ -193,7 +196,9 @@ export function orderedCircuitHops(input: {
 }
 
 function portLabel(port: TracePort): string {
-  return `${port.locationName} ${port.rack}/${port.panel} Port ${padPort(port.port)}`;
+  const z = port.zLocation.trim();
+  const panelBit = z ? `${z} (${port.rack}/${port.panel})` : `${port.rack}/${port.panel}`;
+  return `${port.locationName} · ${panelBit} Port ${padPort(port.port)}`;
 }
 
 function orderedPathSteps(
@@ -235,8 +240,8 @@ function orderedPathSteps(
     const bPanel = input.panels.find((panel) => panel.id === jumper.b_panel_id);
     if (!aPanel || !bPanel) continue;
     addEdge(
-      { panelId: aPanel.id, port: jumper.a_port, locationId: aPanel.location_id, locationName: aPanel.location_name, rack: aPanel.rack, panel: aPanel.panel },
-      { panelId: bPanel.id, port: jumper.b_port, locationId: bPanel.location_id, locationName: bPanel.location_name, rack: bPanel.rack, panel: bPanel.panel },
+      { panelId: aPanel.id, port: jumper.a_port, locationId: aPanel.location_id, locationName: aPanel.location_name, rack: aPanel.rack, panel: aPanel.panel, zLocation: aPanel.fiber_destination || "" },
+      { panelId: bPanel.id, port: jumper.b_port, locationId: bPanel.location_id, locationName: bPanel.location_name, rack: bPanel.rack, panel: bPanel.panel, zLocation: bPanel.fiber_destination || "" },
       "Jumpered to",
     );
   }
@@ -254,7 +259,7 @@ function orderedPathSteps(
       locationId: farPanel.location_id,
       locationName: farPanel.location_name,
       rack: farPanel.rack,
-      panel: farPanel.panel,
+      panel: farPanel.panel, zLocation: farPanel.fiber_destination || "",
     }, "Tied to");
   }
 
@@ -321,8 +326,8 @@ function orderedHopWalk(
     const bPanel = input.panels.find((panel) => panel.id === jumper.b_panel_id);
     if (!aPanel || !bPanel) continue;
     addEdge(
-      { panelId: aPanel.id, port: jumper.a_port, locationId: aPanel.location_id, locationName: aPanel.location_name, rack: aPanel.rack, panel: aPanel.panel },
-      { panelId: bPanel.id, port: jumper.b_port, locationId: bPanel.location_id, locationName: bPanel.location_name, rack: bPanel.rack, panel: bPanel.panel },
+      { panelId: aPanel.id, port: jumper.a_port, locationId: aPanel.location_id, locationName: aPanel.location_name, rack: aPanel.rack, panel: aPanel.panel, zLocation: aPanel.fiber_destination || "" },
+      { panelId: bPanel.id, port: jumper.b_port, locationId: bPanel.location_id, locationName: bPanel.location_name, rack: bPanel.rack, panel: bPanel.panel, zLocation: bPanel.fiber_destination || "" },
       "Jumper",
     );
   }
@@ -340,7 +345,7 @@ function orderedHopWalk(
       locationId: farPanel.location_id,
       locationName: farPanel.location_name,
       rack: farPanel.rack,
-      panel: farPanel.panel,
+      panel: farPanel.panel, zLocation: farPanel.fiber_destination || "",
     }, "Cable");
   }
   const start = [...ports.keys()].find((key) => (edges.get(key) ?? []).length <= 1) ?? [...ports.keys()][0];

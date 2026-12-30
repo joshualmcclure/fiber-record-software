@@ -10,6 +10,7 @@ import {
   portUse,
   racksAtLocation,
 } from "@/lib/portOccupancy";
+import { panelChoiceLabel } from "@/lib/panelLabel";
 import type { FiberView, PatchPanel, PortJumper } from "@/lib/types";
 
 export type PatchValue = { rack: string; panel: string; port: string };
@@ -50,7 +51,7 @@ export function PatchPicker({
   const rackOptions = value.rack && !racks.includes(value.rack) ? [value.rack, ...racks] : racks;
   const rackPanels = locationId && value.rack ? panelsInRack(panels, locationId, value.rack) : [];
   const panelOptions = value.panel && !rackPanels.some((panel) => panel.panel === value.panel)
-    ? [{ panel: value.panel, connector_type: "", port_count: 0 }, ...rackPanels]
+    ? [{ panel: value.panel, rack: value.rack, fiber_destination: "", notes: "", connector_type: "", port_count: 0 }, ...rackPanels]
     : rackPanels;
   const selectedPanel = locationId && value.rack && value.panel
     ? findPanel(panels, locationId, value.rack, value.panel)
@@ -140,7 +141,7 @@ export function PatchPicker({
           <option value="">{value.rack ? "Select panel" : "Select a rack first"}</option>
           {panelOptions.map((panel) => (
             <option key={panel.panel} value={panel.panel}>
-              {panel.panel}{panel.connector_type ? ` · ${panel.connector_type}` : ""}{panel.port_count ? ` · ${panel.port_count} ports` : ""}
+              {panelChoiceLabel(panel)}
             </option>
           ))}
         </select>

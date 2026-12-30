@@ -1,8 +1,9 @@
-import { padPort, tiedEndForPort } from "@/lib/panelTies";
+import { fiberOnPort, padPort, tiedEndForPort } from "@/lib/panelTies";
 import {
   createFiber,
   createPanelTie,
   deleteFiber,
+  deletePanelTie,
   deletePortJumper,
   ensureFiberPath,
   listFibers,
@@ -61,7 +62,11 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
   let fiberCount = 0;
   let jumperCount = 0;
   let pathId: number | null = null;
+  const createdFiberIds: number[] = [];
+  const createdJumperIds: number[] = [];
+  const createdTieIds: number[] = [];
 
+  try {
   for (let index = 0; index < input.stops.length - 1; index += 1) {
     const from = input.stops[index].out_port;
     const to = input.stops[index + 1].in_port;
@@ -89,7 +94,8 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       };
       const problem = await validatePanelTie(tieInput);
       if (problem) throw new Error(problem);
-      await createPanelTie(tieInput);
+      const createdTie = await createPanelTie(tieInput);
+      createdTieIds.push(createdTie.id);
       ties = await listPanelTies();
       tied = tiedEndForPort(ties, panels, from.location_id, from.rack, from.panel, from.port);
     }
@@ -114,7 +120,17 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       term_sheath_fiber_number: tied?.fiberNumber ?? null,
       path_hops: [],
     };
+    const existingFibers = await listFibers();
+    const farBusy = fiberOnPort(existingFibers, to.location_id, to.rack, to.panel, to.port);
+    const nearBusy = fiberOnPort(existingFibers, from.location_id, from.rack, from.panel, from.port);
+    if (farBusy && farBusy.status !== "Spare") {
+      throw new Error(`Far-end port ${to.rack}/${to.panel}/${padPort(to.port)} is already assigned to ${farBusy.path_label || farBusy.circuit_id || "another circuit"}`);
+    }
+    if (nearBusy && nearBusy.status !== "Spare") {
+      throw new Error(`Outgoing port ${from.rack}/${from.panel}/${padPort(from.port)} is already assigned to ${nearBusy.path_label || nearBusy.circuit_id || "another circuit"}`);
+    }
     const created = await createFiber(fiberInput);
+    createdFiberIds.push(created.id);
     pathId = await ensureFiberPath(created.id, label);
     fiberCount += 1;
   }
@@ -127,7 +143,7 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
     const inPanel = panelFor(panels, stop.in_port);
     const outPanel = panelFor(panels, stop.out_port);
     if (!inPanel || !outPanel) throw new Error("A jumper panel was not found");
-    await savePortJumper({
+    const saved = await savePortJumper({
       a_panel_id: inPanel.id,
       a_port: Number(stop.in_port.port),
       b_panel_id: outPanel.id,
@@ -138,9 +154,16 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       keep_label: label,
       replace: true,
     });
+    createdJumperIds.push(saved.id);
     jumperCount += 1;
   }
 
   if (pathId) await setPathLabel(pathId, label);
   return { label, fibers: fiberCount, jumpers: jumperCount };
+  } catch (error) {
+    for (const id of createdJumperIds) await deletePortJumper(id);
+    for (const id of createdFiberIds) await deleteFiber(id);
+    for (const id of createdTieIds) await deletePanelTie(id);
+    throw error;
+  }
 }

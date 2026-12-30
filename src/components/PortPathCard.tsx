@@ -56,6 +56,7 @@ export function PortPathCard({
   return (
     <div className="card" style={{ marginBottom: 12 }}>
       <h3>Port {port} · {trace.label || fiber?.circuit_id || "No path label"}</h3>
+      <div>{panel.fiber_destination || `Panel ${panel.panel}`}</div>
       <div className="muted">{locationName} · Rack {panel.rack} · Panel {panel.panel} · Pos {port}</div>
       {trace.steps.length > 0 && <div className="muted">Path: {trace.steps.join(" → ")}</div>}
       {fiber && <div className="muted">Sheath {fiber.cable_id || "none"} · Fiber {fiber.sheath_fiber_number ?? "—"} · {fiber.status}</div>}

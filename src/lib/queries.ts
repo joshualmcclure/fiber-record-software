@@ -972,7 +972,7 @@ export async function applyPanelTieToFiber(input: FiberInput, ignoreFiberId?: nu
 
   if (next.term_location_id != null && next.term_rack && next.term_panel && next.term_patch) {
     const occupied = fiberOnPort(fibers, next.term_location_id, next.term_rack, next.term_panel, next.term_patch);
-    if (occupied && occupied.id !== ignoreFiberId) {
+    if (occupied && occupied.id !== ignoreFiberId && occupied.status !== "Spare") {
       return {
         error: `Far-end port ${tied.farLocationName} ${next.term_rack}/${next.term_panel}/${padPort(next.term_patch)} is already assigned`,
       };
@@ -1001,7 +1001,7 @@ export async function fillTiedFarEnds(): Promise<number> {
     const tied = tiedEndForPort(ties, panels, fiber.origin_location_id, fiber.origin_rack, fiber.origin_panel, fiber.origin_patch);
     if (!tied) continue;
     const occupied = fiberOnPort(fibers, tied.farLocationId, tied.farRack, tied.farPanel, tied.farPatch);
-    if (occupied && occupied.id !== fiber.id) continue;
+    if (occupied && occupied.id !== fiber.id && occupied.status !== "Spare") continue;
     await sql(
       `update fiber_records set
         term_location_id = $2, term_rack = $3, term_panel = $4, term_patch = $5,

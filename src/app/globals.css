@@ -140,6 +140,7 @@ a.tab {
 
 .overview-card p { margin: 0; color: var(--muted); }
 
+.panel-choice-secondary { display: block; color: var(--muted); font-size: 12px; }
 .panel-destination {
   margin-top: 4px;
   color: var(--text);
