@@ -993,6 +993,30 @@ export async function applyPanelTieToFiber(input: FiberInput, ignoreFiberId?: nu
   return next;
 }
 
+export async function fillTiedFarEnds(): Promise<number> {
+  const [fibers, ties, panels] = await Promise.all([listFibers(), listPanelTies(), listPanels()]);
+  let updated = 0;
+  for (const fiber of fibers) {
+    if (fiber.term_location_id != null) continue;
+    const tied = tiedEndForPort(ties, panels, fiber.origin_location_id, fiber.origin_rack, fiber.origin_panel, fiber.origin_patch);
+    if (!tied) continue;
+    const occupied = fiberOnPort(fibers, tied.farLocationId, tied.farRack, tied.farPanel, tied.farPatch);
+    if (occupied && occupied.id !== fiber.id) continue;
+    await sql(
+      `update fiber_records set
+        term_location_id = $2, term_rack = $3, term_panel = $4, term_patch = $5,
+        term_sheath_fiber_number = coalesce(term_sheath_fiber_number, $6),
+        sheath_id = coalesce(sheath_id, $7),
+        sheath_fiber_number = coalesce(sheath_fiber_number, $6),
+        updated_at = now()
+       where id = $1 and term_location_id is null`,
+      [fiber.id, tied.farLocationId, tied.farRack, tied.farPanel, tied.farPatch, tied.fiberNumber, tied.sheathId],
+    );
+    updated += 1;
+  }
+  return updated;
+}
+
 export async function assignTiedPorts(tieId: number): Promise<{ created: number; skipped: number }> {
   const tie = await getPanelTie(tieId);
   if (!tie) throw new Error("Panel tie was not found");

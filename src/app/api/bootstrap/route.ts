@@ -1,5 +1,6 @@
 import { guard, json } from "@/lib/guard";
 import {
+  fillTiedFarEnds,
   listFibers,
   listLocations,
   listPanels,
@@ -17,6 +18,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const denied = await guard(request);
   if (denied) return denied;
+  await fillTiedFarEnds();
   const [locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, sample] = await Promise.all([
     listLocations(),
     listPoles(),

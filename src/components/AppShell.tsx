@@ -13,6 +13,7 @@ import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/
 import { jumperForPort } from "@/lib/pathTrace";
 import { PortPathCard } from "@/components/PortPathCard";
 import { CircuitExportActions } from "@/components/CircuitExportActions";
+import { CircuitBuilder } from "@/components/CircuitBuilder";
 import { PatchPicker } from "@/components/PatchPicker";
 import { findPanel } from "@/lib/portOccupancy";
 import { formatFiberCounts } from "@/lib/fiberCounts";
@@ -198,6 +199,7 @@ export function AppShell() {
   const [poleFormDraft, setPoleFormDraft] = useState<Partial<Pole> | null>(null);
   const [sheathForm, setSheathForm] = useState<Partial<Sheath> | null>(null);
   const [fiberForm, setFiberForm] = useState<FiberView | Partial<FiberView> | null>(null);
+  const [circuitBuilder, setCircuitBuilder] = useState<{ label?: string } | null>(null);
   const [panelForm, setPanelForm] = useState<Partial<PatchPanel> | null>(null);
   const [panelTieForm, setPanelTieForm] = useState<PanelTie | Partial<PanelTie> | null>(null);
   const [panelFiberBatch, setPanelFiberBatch] = useState<PatchPanel | null>(null);
@@ -748,6 +750,7 @@ export function AppShell() {
             })}
           </div>
           <div className="row-actions">
+            <button className="btn primary" onClick={() => setCircuitBuilder({})}>New circuit</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Download Excel template</button>
             <label className="btn primary">
               Import Excel
@@ -1206,7 +1209,8 @@ export function AppShell() {
       {page === "records" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-            <button className="btn primary" onClick={() => setFiberForm({})}>Add fiber record</button>
+            <button className="btn primary" onClick={() => setCircuitBuilder({})}>New circuit</button>
+            <button className="btn" onClick={() => setFiberForm({})}>Add fiber record</button>
             <button className="btn" onClick={() => setFilters(emptyFilters)}>Clear filters</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/csv")}>Export CSV</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Excel template</button>
@@ -1287,6 +1291,9 @@ export function AppShell() {
                 <button className="btn" onClick={() => setFiberForm(selectedFiber)}>Edit record</button>
               </div>
               <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
+              <div className="row-actions">
+                <button className="btn" type="button" onClick={() => setCircuitBuilder({ label: selectedFiber.path_label || selectedFiber.circuit_id })}>Edit circuit</button>
+              </div>
             </div>
           )}
           <div className="filter-grid">
@@ -2041,6 +2048,24 @@ export function AppShell() {
                 setNotice(`Deleted ${splitter.splitter_id}.`);
               },
             );
+          }}
+        />
+      )}
+      {circuitBuilder && (
+        <CircuitBuilder
+          locations={locations}
+          panels={patchPanels}
+          ties={panelTies}
+          fibers={fibers}
+          jumpers={portJumpers}
+          sheaths={sheaths}
+          initialLabel={circuitBuilder.label}
+          onCancel={() => setCircuitBuilder(null)}
+          onSaved={async (label) => {
+            setCircuitBuilder(null);
+            await reload();
+            setNoticeKind("ok");
+            setNotice(`Saved circuit ${label}.`);
           }}
         />
       )}
