@@ -14,6 +14,8 @@ export type FiberRecordGroup = {
   status: string;
   customerId: string;
   fiberType: string;
+  circuitType: string;
+  circuitSpeed: string;
 };
 
 type PortRef = {
@@ -240,6 +242,8 @@ export function groupFiberRecords(
       status: groupStatus(orderedMembers),
       customerId: orderedMembers.find((fiber) => fiber.customer_id)?.customer_id ?? "",
       fiberType: aFiber.fiber_type,
+      circuitType: orderedMembers.find((fiber) => fiber.circuit_type)?.circuit_type ?? "",
+      circuitSpeed: orderedMembers.find((fiber) => fiber.circuit_speed)?.circuit_speed ?? "",
     });
   }
 
@@ -266,6 +270,8 @@ function fiberHaystack(
     fiber.circuit_id,
     fiber.path_label,
     fiber.customer_id,
+    fiber.circuit_type,
+    fiber.circuit_speed,
     fiber.origin_location_name,
     fiber.term_location_name,
     fiber.cable_id,

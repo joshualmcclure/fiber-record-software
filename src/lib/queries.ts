@@ -90,6 +90,8 @@ function mapFiber(row: FiberView): FiberView {
     path_hops: parsePathHops(row.path_hops),
     path_id: row.path_id == null ? null : Number(row.path_id),
     path_label: row.path_label || row.circuit_id || "",
+    circuit_type: row.circuit_type?.trim() || null,
+    circuit_speed: row.circuit_speed?.trim() || null,
   };
 }
 
@@ -121,7 +123,9 @@ const FIBER_SELECT = `
     tl.name as term_location_name,
     s.cable_id,
     s.name as sheath_name,
-    cp.label as path_label
+    cp.label as path_label,
+    coalesce(nullif(cp.circuit_type, ''), f.circuit_type) as circuit_type,
+    coalesce(nullif(cp.circuit_speed, ''), f.circuit_speed) as circuit_speed
   from fiber_records f
   left join circuit_paths cp on cp.id = f.path_id
   join locations ol on ol.id = f.origin_location_id
@@ -346,6 +350,8 @@ export type FiberInput = {
   term_patch: string | null;
   term_sheath_fiber_number: number | null;
   path_hops?: { location_id: number; rack: string; panel: string; patch: string }[];
+  circuit_type?: string | null;
+  circuit_speed?: string | null;
 };
 
 export async function createFiber(input: FiberInput): Promise<FiberView> {
@@ -354,8 +360,9 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       circuit_id, customer_id, fiber_type, connector_type, status, notes,
       origin_location_id, origin_rack, origin_panel, origin_patch,
       sheath_id, sheath_fiber_number,
-      term_location_id, term_rack, term_panel, term_patch, term_sheath_fiber_number, path_hops
-    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)
+      term_location_id, term_rack, term_panel, term_patch, term_sheath_fiber_number, path_hops,
+      circuit_type, circuit_speed
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20)
     returning id`,
     [
       input.circuit_id,
@@ -376,12 +383,15 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       input.term_patch,
       input.term_sheath_fiber_number,
       JSON.stringify(input.path_hops ?? []),
+      input.circuit_type?.trim() || null,
+      input.circuit_speed?.trim() || null,
     ],
   );
   const created = await getFiber(Number(rows[0].id));
   if (!created) throw new Error("Fiber record was not created");
   await syncPortFibersFromFiber(created);
-  await ensureFiberPath(created.id, input.circuit_id);
+  const pathId = await ensureFiberPath(created.id, input.circuit_id);
+  await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
   return (await getFiber(created.id)) ?? created;
 }
 
@@ -392,7 +402,8 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       origin_location_id = $8, origin_rack = $9, origin_panel = $10, origin_patch = $11,
       sheath_id = $12, sheath_fiber_number = $13,
       term_location_id = $14, term_rack = $15, term_panel = $16, term_patch = $17,
-      term_sheath_fiber_number = $18, path_hops = $19::jsonb, updated_at = now()
+      term_sheath_fiber_number = $18, path_hops = $19::jsonb,
+      circuit_type = $20, circuit_speed = $21, updated_at = now()
      where id = $1 returning id`,
     [
       id,
@@ -414,13 +425,16 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       input.term_patch,
       input.term_sheath_fiber_number,
       JSON.stringify(input.path_hops ?? []),
+      input.circuit_type?.trim() || null,
+      input.circuit_speed?.trim() || null,
     ],
   );
   if (!rows[0]) return null;
   const updated = await getFiber(id);
   if (updated) {
     await syncPortFibersFromFiber(updated);
-    await ensureFiberPath(updated.id, input.circuit_id);
+    const pathId = await ensureFiberPath(updated.id, input.circuit_id);
+    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
     return (await getFiber(id)) ?? updated;
   }
   return updated;
@@ -1286,6 +1300,8 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(fiberPathHops);
   const portJumpers = await readFile("migrations/015_port_jumpers_path_labels.sql", "utf8");
   await execSql(portJumpers);
+  const circuitTypeSpeed = await readFile("migrations/016_circuit_type_speed.sql", "utf8");
+  await execSql(circuitTypeSpeed);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(
@@ -1385,6 +1401,22 @@ export async function ensureFiberPath(fiberId: number, label: string): Promise<n
 export async function setPathLabel(pathId: number, label: string): Promise<void> {
   await sql("update circuit_paths set label = $2, updated_at = now() where id = $1", [pathId, label]);
   await sql("update fiber_records set circuit_id = $2, updated_at = now() where path_id = $1", [pathId, label]);
+}
+
+export async function setPathDetails(
+  pathId: number,
+  details: { circuit_type?: string | null; circuit_speed?: string | null },
+): Promise<void> {
+  const circuitType = details.circuit_type?.trim() || null;
+  const circuitSpeed = details.circuit_speed?.trim() || null;
+  await sql(
+    "update circuit_paths set circuit_type = $2, circuit_speed = $3, updated_at = now() where id = $1",
+    [pathId, circuitType, circuitSpeed],
+  );
+  await sql(
+    "update fiber_records set circuit_type = $2, circuit_speed = $3, updated_at = now() where path_id = $1",
+    [pathId, circuitType, circuitSpeed],
+  );
 }
 
 export async function mergePaths(keepPathId: number, dropPathId: number, label: string): Promise<void> {

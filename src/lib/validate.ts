@@ -193,6 +193,8 @@ export function parseFiberBody(body: Record<string, unknown>): { error: string }
       term_patch: asOptionalText(body.term_patch, 40),
       term_sheath_fiber_number,
       path_hops: parsePathHops(body.path_hops),
+      circuit_type: asOptionalText(body.circuit_type, 80),
+      circuit_speed: asOptionalText(body.circuit_speed, 40),
     },
   };
 }

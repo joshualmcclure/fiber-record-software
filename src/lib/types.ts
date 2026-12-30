@@ -33,6 +33,19 @@ export const SPLITTER_SIZES = [
 ] as const;
 
 export const FIBER_TYPES = ["SMF OS2", "MMF OM3", "MMF OM4"] as const;
+export const CIRCUIT_TYPES = [
+  "Dark Fiber",
+  "Ethernet",
+  "DIA (Dedicated Internet)",
+  "Transport",
+  "Wavelength",
+  "PON",
+  "Private Line",
+  "Voice / SIP",
+  "Management",
+] as const;
+export const CIRCUIT_SPEEDS = ["100M", "1G", "2.5G", "10G", "25G", "40G", "100G", "200G", "400G", "N/A (Dark)"] as const;
+export const CUSTOM_CIRCUIT_VALUE = "Custom...";
 export const CONNECTOR_GROUPS = [
   { label: "LC", options: ["LC/UPC", "LC/APC", "LC Duplex"] },
   { label: "SC", options: ["SC/UPC", "SC/APC", "SC Duplex"] },
@@ -138,6 +151,8 @@ export type FiberRecord = {
   path_hops: FiberPathHop[];
   path_id: number | null;
   path_label: string;
+  circuit_type: string | null;
+  circuit_speed: string | null;
   is_sample: boolean;
   created_at: string;
   updated_at: string;

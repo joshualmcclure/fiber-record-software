@@ -14,6 +14,7 @@ import {
   listPortJumpers,
   savePortJumper,
   setPathLabel,
+  setPathDetails,
   validatePanelTie,
   type FiberInput,
 } from "@/lib/queries";
@@ -47,6 +48,8 @@ export type CircuitBuildInput = {
   notes?: string;
   sheath_id?: number | null;
   sheath_fiber_number?: number | null;
+  circuit_type?: string | null;
+  circuit_speed?: string | null;
 };
 
 function panelFor(panels: PatchPanel[], port: CircuitPort): PatchPanel | null {
@@ -155,6 +158,8 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       term_patch: padPort(to.port),
       term_sheath_fiber_number: savedTo.fiberNumber ?? tied?.fiberNumber ?? null,
       path_hops: [],
+      circuit_type: input.circuit_type ?? null,
+      circuit_speed: input.circuit_speed ?? null,
     };
     const existingFibers = await listFibers();
     const farBusy = fiberOnPort(existingFibers, to.location_id, to.rack, to.panel, to.port);
@@ -196,7 +201,10 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
     jumperCount += 1;
   }
 
-  if (pathId) await setPathLabel(pathId, label);
+  if (pathId) {
+    await setPathLabel(pathId, label);
+    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
+  }
   return { label, fibers: fiberCount, jumpers: jumperCount };
   } catch (error) {
     for (const id of createdJumperIds) await deletePortJumper(id);

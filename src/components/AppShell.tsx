@@ -497,6 +497,8 @@ export function AppShell() {
           notes: value.notes,
           sheath_id: value.sheath_id,
           sheath_fiber_number: value.sheath_fiber_number,
+          circuit_type: value.circuit_type,
+          circuit_speed: value.circuit_speed,
         }),
       });
     } else if (editing) {
@@ -1319,6 +1321,12 @@ export function AppShell() {
                 <strong>{group.label}</strong>
                 <span className={`status ${group.status}`}>{group.status}</span>
                 <div>{group.aLocationName} → {group.zLocationName}</div>
+                {(group.circuitType || group.circuitSpeed) && (
+                  <div className="circuit-meta">
+                    {group.circuitType && <span>{group.circuitType}</span>}
+                    {group.circuitSpeed && <span>{group.circuitSpeed}</span>}
+                  </div>
+                )}
                 <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
               </button>
             ))}
@@ -1336,6 +1344,12 @@ export function AppShell() {
                     <td>
                       <div>{group.label}</div>
                       <div className="muted">{group.customerId || "No customer"} · {group.fiberType}</div>
+                      {(group.circuitType || group.circuitSpeed) && (
+                        <div className="circuit-meta">
+                          {group.circuitType && <span>{group.circuitType}</span>}
+                          {group.circuitSpeed && <span>{group.circuitSpeed}</span>}
+                        </div>
+                      )}
                     </td>
                     <td><span className={`status ${group.status}`}>{group.status}</span></td>
                     <td>

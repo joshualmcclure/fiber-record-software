@@ -31,6 +31,8 @@ export async function GET(request: Request) {
       "term_sheath_fiber_number",
       "path_hops",
       "path_label",
+      "circuit_type",
+      "circuit_speed",
       "notes",
     ],
     fibers.map((fiber) => [
@@ -54,6 +56,8 @@ export async function GET(request: Request) {
       fiber.term_sheath_fiber_number ?? "",
       JSON.stringify(fiber.path_hops ?? []),
       fiber.path_label || fiber.circuit_id,
+      fiber.circuit_type ?? "",
+      fiber.circuit_speed ?? "",
       fiber.notes,
     ]),
   );

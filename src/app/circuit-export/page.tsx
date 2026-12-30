@@ -56,14 +56,16 @@ export default function CircuitExportPage() {
       <h1>{report.label || "Circuit"}</h1>
       <p>A end: {report.a_location || "—"}</p>
       <p>Z end: {report.z_location || "—"}</p>
+      {report.circuit_type && <p>Circuit type: {report.circuit_type}</p>}
+      {report.circuit_speed && <p>Speed: {report.circuit_speed}</p>}
       <p>Total length: {report.total_feet ? `${report.total_feet} ft` : "—"}</p>
       <p>Exported: {report.exported_at}</p>
       <div className="circuit-print-cards">
         {report.rows.map((row) => (
           <article key={`card-${row.hop}`} className="circuit-print-card">
-            <strong>Patch {row.hop}</strong>
-            <div>{row.location}</div>
-            <div>Rack {row.rack} · Panel {row.panel} · Port {row.port}</div>
+            <strong>{row.location}</strong>
+            <div>{row.panel_name || row.panel}</div>
+            <div>Patch {row.hop} · Rack {row.rack} · Panel {row.panel.includes(" · ") ? row.panel.split(" · ").pop() : row.panel} · Port {row.port}</div>
             <div>Connector {row.connector || "—"}</div>
             <div>{row.cable_id || "No sheath"}{row.fiber_number ? ` · F#${row.fiber_number}` : ""}{row.color_words ? ` · ${row.color_words}` : ""}</div>
             {row.splice && <div>Splice {row.splice}</div>}
@@ -96,7 +98,12 @@ export default function CircuitExportPage() {
               <td>{row.hop}</td>
               <td>{row.location}</td>
               <td>{row.rack}</td>
-              <td>{row.panel}</td>
+              <td>
+                <div>{row.panel_name || row.panel}</div>
+                {row.panel_name && row.panel_name !== (row.panel.includes(" · ") ? row.panel.split(" · ").pop() : row.panel) ? (
+                  <div>{row.panel.includes(" · ") ? row.panel.split(" · ").pop() : row.panel}</div>
+                ) : null}
+              </td>
               <td>{row.port}</td>
               <td>{row.connector}</td>
               <td>{row.splice}</td>

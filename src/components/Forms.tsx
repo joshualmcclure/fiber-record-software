@@ -10,6 +10,9 @@ import {
   CABLE_SIZES,
   ROUTE_DIRECTIONS,
   CONNECTOR_GROUPS,
+  CIRCUIT_SPEEDS,
+  CIRCUIT_TYPES,
+  CUSTOM_CIRCUIT_VALUE,
   CUSTOM_CONNECTOR,
   DEFAULT_CONNECTOR,
   FIBER_STATUSES,
@@ -695,6 +698,54 @@ export function SheathForm({
   );
 }
 
+function PresetField({
+  label,
+  value,
+  presets,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  presets: readonly string[];
+  onChange: (value: string) => void;
+}) {
+  const preset = presets.includes(value);
+  const [custom, setCustom] = useState(!preset && value !== "");
+  const [customValue, setCustomValue] = useState(preset ? "" : value);
+  return (
+    <label className="field">
+      {label}
+      <select
+        value={custom ? CUSTOM_CIRCUIT_VALUE : value}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next === CUSTOM_CIRCUIT_VALUE) {
+            setCustom(true);
+            onChange(customValue);
+            return;
+          }
+          setCustom(false);
+          onChange(next);
+        }}
+      >
+        <option value="">Not set</option>
+        {presets.map((option) => <option key={option} value={option}>{option}</option>)}
+        <option value={CUSTOM_CIRCUIT_VALUE}>{CUSTOM_CIRCUIT_VALUE}</option>
+      </select>
+      {custom && (
+        <input
+          value={customValue}
+          onChange={(event) => {
+            setCustomValue(event.target.value);
+            onChange(event.target.value);
+          }}
+          placeholder={`Custom ${label.toLowerCase()}`}
+        />
+      )}
+    </label>
+  );
+}
+
 function ConnectorPicker({
   value,
   onChange,
@@ -1312,6 +1363,8 @@ export function FiberForm({
   const [form, setForm] = useState(() => withTiedFarEnd({
     circuit_id: seed.circuit_id ?? "",
     customer_id: seed.customer_id ?? "",
+    circuit_type: seed.circuit_type ?? "",
+    circuit_speed: seed.circuit_speed ?? "",
     fiber_type: seed.fiber_type ?? "SMF OS2",
     connector_type: seed.connector_type ?? DEFAULT_CONNECTOR,
     status: seed.status ?? "Spare",
@@ -1469,6 +1522,18 @@ export function FiberForm({
               {FIBER_STATUSES.map((status) => <option key={status}>{status}</option>)}
             </select>
           </label>
+          <PresetField
+            label="Circuit type"
+            value={form.circuit_type}
+            presets={CIRCUIT_TYPES}
+            onChange={(circuit_type) => setForm({ ...form, circuit_type })}
+          />
+          <PresetField
+            label="Speed"
+            value={form.circuit_speed}
+            presets={CIRCUIT_SPEEDS}
+            onChange={(circuit_speed) => setForm({ ...form, circuit_speed })}
+          />
           <label className="field">Sheath / cable
             <select value={form.sheath_id} onChange={(e) => setForm({ ...form, sheath_id: e.target.value })}>
               <option value="">None</option>

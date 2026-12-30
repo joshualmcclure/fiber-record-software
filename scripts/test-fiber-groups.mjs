@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { groupFiberRecords, groupMatchesFilters, patchCountForPorts, orderedGroupPorts } from "../src/lib/fiberGroups.ts";
+import { buildCircuitExport } from "../src/lib/circuitExport.ts";
 
 const panels = [
   { id: 1, location_id: 1, location_name: "Harborview CO-01", rack: "A1", panel: "P1", port_count: 24, connector_type: "LC/UPC", fiber_destination: "Harborview CO handoff" },
@@ -148,5 +149,39 @@ assert.equal(groupMatchesFilters(etc, { ...emptyFilters, locationId: "1" }, [], 
 const solo = groups.find((group) => group.label === "SOLO-1");
 assert.equal(solo.patchCount, 1);
 assert.equal(groupMatchesFilters(solo, { ...emptyFilters, q: "city hall" }, [], [], jumpers, panels), false);
+
+const report = buildCircuitExport(
+  {
+    locations: [
+      { id: 1, name: "Harborview CO-01" },
+      { id: 3, name: "Waterfront FDH-07" },
+      { id: 5, name: "City Hall" },
+    ],
+    panels,
+    fibers: etc.fibers,
+    ties: [],
+    jumpers,
+    sheaths: [],
+    maps: [],
+  },
+  { fiberId: etc.aFiber.id, label: "ETC TEST 1" },
+);
+assert.ok(report);
+assert.equal(report.a_location, "Harborview CO-01");
+assert.equal(report.z_location, "City Hall");
+assert.equal(report.rows[0].location, "Harborview CO-01");
+assert.equal(report.rows[0].panel_name, "Harborview CO handoff");
+assert.equal(report.rows[report.rows.length - 1].location, "City Hall");
+assert.equal(report.rows[report.rows.length - 1].panel_name, "City Hall demarc");
+
+const typed = groupFiberRecords(
+  etc.fibers.map((fiber) => ({ ...fiber, circuit_type: "Ethernet", circuit_speed: "10G" })),
+  panels,
+  jumpers,
+).find((group) => group.label === "ETC TEST 1");
+assert.equal(typed?.circuitType, "Ethernet");
+assert.equal(typed?.circuitSpeed, "10G");
+assert.equal(groupMatchesFilters(typed, { ...emptyFilters, q: "10g" }, [], [], jumpers, panels), true);
+assert.equal(groupMatchesFilters(typed, { ...emptyFilters, q: "ethernet" }, [], [], jumpers, panels), true);
 
 console.log("fiber group tests passed");

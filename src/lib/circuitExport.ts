@@ -9,6 +9,7 @@ import type { FiberView, LatLng, Location, PanelPortFiber, PanelTie, PatchPanel,
 export type CircuitHopRow = {
   hop: string;
   location: string;
+  panel_name: string;
   rack: string;
   panel: string;
   port: string;
@@ -31,6 +32,8 @@ export type CircuitExport = {
   label: string;
   a_location: string;
   z_location: string;
+  circuit_type: string;
+  circuit_speed: string;
   total_feet: string;
   exported_at: string;
   rows: CircuitHopRow[];
@@ -185,6 +188,7 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
     return {
       hop: String(index + 1),
       location: location?.name ?? "",
+      panel_name: hop.zLocation.trim() || hop.panel,
       rack: hop.rack,
       panel: hop.zLocation ? `${hop.zLocation} · ${hop.panel}` : hop.panel,
       port: padPort(hop.port),
@@ -204,9 +208,16 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
     };
   });
 
-  const label = fiberOnPort(plant.fibers, start.panel.location_id, start.panel.rack, start.panel.panel, start.port)?.path_label
-    || fiberOnPort(plant.fibers, start.panel.location_id, start.panel.rack, start.panel.panel, start.port)?.circuit_id
+  const startFiber = fiberOnPort(plant.fibers, start.panel.location_id, start.panel.rack, start.panel.panel, start.port);
+  const label = startFiber?.path_label
+    || startFiber?.circuit_id
     || query.label
+    || "";
+  const circuitType = startFiber?.circuit_type
+    || plant.fibers.find((fiber) => (fiber.path_label || fiber.circuit_id) === label && fiber.circuit_type)?.circuit_type
+    || "";
+  const circuitSpeed = startFiber?.circuit_speed
+    || plant.fibers.find((fiber) => (fiber.path_label || fiber.circuit_id) === label && fiber.circuit_speed)?.circuit_speed
     || "";
   const exported = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
@@ -221,6 +232,8 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
     label,
     a_location: rows[0]?.location ?? "",
     z_location: rows[rows.length - 1]?.location ?? "",
+    circuit_type: circuitType,
+    circuit_speed: circuitSpeed,
     total_feet: rows[rows.length - 1]?.total_feet || "0.0",
     exported_at: `${exported} ET`,
     rows,
@@ -232,6 +245,8 @@ export function circuitExportCsv(report: CircuitExport): string {
     ["Path label", report.label],
     ["A location", report.a_location],
     ["Z location", report.z_location],
+    ["Circuit type", report.circuit_type],
+    ["Speed", report.circuit_speed],
     ["Total length ft", report.total_feet],
     ["Export date", report.exported_at],
     [],
@@ -248,6 +263,8 @@ export function circuitExportSheet(report: CircuitExport): string[][] {
     ["Path label", report.label],
     ["A location", report.a_location],
     ["Z location", report.z_location],
+    ["Circuit type", report.circuit_type],
+    ["Speed", report.circuit_speed],
     ["Total length ft", report.total_feet],
     ["Export date", report.exported_at],
     [],
