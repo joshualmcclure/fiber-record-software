@@ -116,6 +116,8 @@ assert.equal(etc.fibers.length, 2);
 assert.equal(etc.aFiber.id, 11);
 assert.equal(etc.aLocation, "Harborview CO handoff");
 assert.equal(etc.zLocation, "City Hall demarc");
+assert.equal(etc.aLocationName, "Harborview CO-01");
+assert.equal(etc.zLocationName, "City Hall");
 assert.equal(etc.patchCount, 2);
 
 const ports = orderedGroupPorts(etc.fibers, panels, jumpers, etc.label);

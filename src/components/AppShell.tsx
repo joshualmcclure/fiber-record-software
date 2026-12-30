@@ -49,7 +49,7 @@ type Page = "overview" | "map" | "records" | "panels" | "locations" | "routes" |
 const NAV_PAGES: { href: string; page: Page; label: string }[] = [
   { href: "/", page: "overview", label: "Overview" },
   { href: "/map", page: "map", label: "Map" },
-  { href: "/records", page: "records", label: "Fiber Records" },
+  { href: "/circuits", page: "records", label: "Circuits" },
   { href: "/panels", page: "panels", label: "Patch Panels" },
   { href: "/locations", page: "locations", label: "Locations" },
   { href: "/routes", page: "routes", label: "Routes" },
@@ -59,6 +59,7 @@ const NAV_PAGES: { href: string; page: Page; label: string }[] = [
 
 function pageFromPath(pathname: string): Page {
   const section = pathname.replace(/\/+$/, "").split("/").filter(Boolean)[0] ?? "";
+  if (section === "records" || section === "circuits") return "records";
   const match = NAV_PAGES.find((item) => item.href === (section ? `/${section}` : "/"));
   return match?.page ?? "overview";
 }
@@ -715,7 +716,7 @@ export function AppShell() {
         <span className="stat"><strong>{stats.locations}</strong>locations</span>
         <span className="stat"><strong>{stats.poles}</strong>poles</span>
         <span className="stat"><strong>{stats.sheaths}</strong>sheaths</span>
-        <span className="stat"><strong>{stats.fibers}</strong>fiber records</span>
+        <span className="stat"><strong>{stats.fibers}</strong>circuits</span>
         <span className="stat"><strong>{stats.splitters}</strong>PON splitters</span>
         <span className="stat"><strong>{stats.active}</strong>active</span>
         <span className="stat"><strong>{stats.spare}</strong>spare</span>
@@ -743,7 +744,7 @@ export function AppShell() {
               return (
                 <Link key={item.href} href={item.href} className="card clickable overview-card">
                   <h3>{item.label}</h3>
-                  <p>{count} {item.page === "map" ? "sites on the map" : "records"}</p>
+                  <p>{count} {item.page === "map" ? "sites on the map" : item.page === "records" ? "circuits" : "records"}</p>
                 </Link>
               );
             })}
@@ -1181,7 +1182,7 @@ export function AppShell() {
                           <span className={`status ${group.status}`}>{group.status}</span>
                         </td>
                         <td>
-                          <div>{group.aLocation} → {group.zLocation}</div>
+                          <div>{group.aLocationName} → {group.zLocationName}</div>
                           <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
                         </td>
                         <td><FiberColor fiberNumber={originFiberDisplay(group.aFiber, patchPanels, panelPortFibers, panelTies).fiberNumber} /></td>
@@ -1197,6 +1198,7 @@ export function AppShell() {
 
       {page === "records" && (
         <div className="panel-page">
+          <h2>Circuits</h2>
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
             <button className="btn primary" onClick={() => setFiberForm({})}>New circuit</button>
             <button className="btn" onClick={() => setFiberForm({})}>Add record</button>
@@ -1316,7 +1318,7 @@ export function AppShell() {
               >
                 <strong>{group.label}</strong>
                 <span className={`status ${group.status}`}>{group.status}</span>
-                <div>{group.aLocation} → {group.zLocation}</div>
+                <div>{group.aLocationName} → {group.zLocationName}</div>
                 <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
               </button>
             ))}
@@ -1337,11 +1339,11 @@ export function AppShell() {
                     </td>
                     <td><span className={`status ${group.status}`}>{group.status}</span></td>
                     <td>
-                      <div>{group.aLocation}</div>
+                      <div>{group.aLocationName}</div>
                       <div className="muted">Rack {group.aFiber.origin_rack} · Panel {group.aFiber.origin_panel} · Pos {group.aFiber.origin_patch}</div>
                     </td>
                     <td>
-                      <div>{group.zLocation}</div>
+                      <div>{group.zLocationName}</div>
                     </td>
                     <td>{group.patchCount}</td>
                     <td>

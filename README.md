@@ -10,7 +10,7 @@ A path saved from Add Record, including several patches, shows as one fiber reco
 - Sheath / cable ID and sheath fiber number, with the TIA-598 fiber and buffer-tube colors. On Add Record, those values fill in from the selected port.
 - Fiber type, connector, circuit / customer ID, status, and notes
 
-Each category has its own page: Overview, Map, Fiber Records, Patch Panels, Locations, Routes, PON Splitters, and Poles. The map shows termination sites, numbered poles, splice cases, fiber cabinets, PON splitters, and multi-point fiber routes. Click a location on the map or on the Locations page to open a full-screen layout of every patch panel and PON splitter installed there. Street, satellite, hybrid, and dark layers work without a map API key. Plant layers can hide poles, splice cases, cabinets, central offices / POPs, or buildings.
+Each category has its own page: Overview, Map, Circuits, Patch Panels, Locations, Routes, PON Splitters, and Poles. The map shows termination sites, numbered poles, splice cases, fiber cabinets, PON splitters, and multi-point fiber routes. Click a location on the map or on the Locations page to open a full-screen layout of every patch panel and PON splitter installed there. Street, satellite, hybrid, and dark layers work without a map API key. Plant layers can hide poles, splice cases, cabinets, central offices / POPs, or buildings.
 
 Add or edit a location, splice case, fiber cabinet, or pole from the form with latitude and longitude, a pasted `lat, lng` pair, or a street address. **Look up address** resolves the address through OpenStreetMap and places the pin. Saving with only an address looks it up automatically. Tapping the map is optional.
 

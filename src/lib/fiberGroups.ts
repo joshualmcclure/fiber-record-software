@@ -8,6 +8,8 @@ export type FiberRecordGroup = {
   aFiber: FiberView;
   aLocation: string;
   zLocation: string;
+  aLocationName: string;
+  zLocationName: string;
   patchCount: number;
   status: string;
   customerId: string;
@@ -65,6 +67,11 @@ export function locationLabel(panels: PatchPanel[], port: PortRef, fallback: str
   const panel = panelFor(panels, port);
   const z = panel?.fiber_destination?.trim() ?? "";
   return z || fallback;
+}
+
+function siteName(panels: PatchPanel[], port: PortRef | undefined, fallback: string): string {
+  if (!port) return fallback;
+  return panelFor(panels, port)?.location_name || fallback;
 }
 
 function jumpersForGroup(groupFibers: FiberView[], jumpers: PortJumper[], label: string): PortJumper[] {
@@ -227,6 +234,8 @@ export function groupFiberRecords(
       aFiber,
       aLocation: start ? locationLabel(panels, start, aFallback) : aFallback,
       zLocation: end && ports.length > 1 ? locationLabel(panels, end, zFallback || "Dark / open") : (aFiber.term_location_name || "Dark / open"),
+      aLocationName: siteName(panels, start, aFallback),
+      zLocationName: end && ports.length > 1 ? siteName(panels, end, zFallback || "Dark / open") : (aFiber.term_location_name || "Dark / open"),
       patchCount: patchCountForPorts(ports),
       status: groupStatus(orderedMembers),
       customerId: orderedMembers.find((fiber) => fiber.customer_id)?.customer_id ?? "",
@@ -328,7 +337,7 @@ export function groupMatchesFilters(
       jumper.notes,
     ]).join(" ").toLowerCase();
     const zText = group.fibers.flatMap((fiber) => fiberPorts(fiber).map((port) => panelFor(panels, port)?.fiber_destination ?? "")).join(" ").toLowerCase();
-    const hay = `${group.label} ${group.aLocation} ${group.zLocation} ${group.fibers.map((fiber) => fiberHaystack(fiber, locations, splitters)).join(" ")} ${jumperText} ${zText}`.toLowerCase();
+    const hay = `${group.label} ${group.aLocation} ${group.zLocation} ${group.aLocationName} ${group.zLocationName} ${group.fibers.map((fiber) => fiberHaystack(fiber, locations, splitters)).join(" ")} ${jumperText} ${zText}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
   if (filters.locationId) {

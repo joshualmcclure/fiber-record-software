@@ -42,7 +42,7 @@ export default function CircuitExportPage() {
   return (
     <main className="circuit-print">
       <div className="circuit-print-actions">
-        <button className="btn" type="button" onClick={() => { window.location.href = "/records"; }}>Back to records</button>
+        <button className="btn" type="button" onClick={() => { window.location.href = "/circuits"; }}>Back to records</button>
         <button className="btn primary" type="button" onClick={() => window.print()}>Print / save PDF</button>
       </div>
       <p className="circuit-print-brand">
