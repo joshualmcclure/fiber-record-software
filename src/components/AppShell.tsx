@@ -534,7 +534,24 @@ export function AppShell() {
 
   async function saveFiber(value: Record<string, unknown>) {
     const editing = fiberForm && "id" in fiberForm && fiberForm.id;
-    if (editing) {
+    if (Array.isArray(value.stops)) {
+      await api("/api/circuits", {
+        method: "POST",
+        body: JSON.stringify({
+          label: value.circuit_id,
+          stops: value.stops,
+          create_missing_ties: true,
+          replace_label: value.replace_label,
+          customer_id: value.customer_id,
+          fiber_type: value.fiber_type,
+          connector_type: value.connector_type,
+          status: value.status,
+          notes: value.notes,
+          sheath_id: value.sheath_id,
+          sheath_fiber_number: value.sheath_fiber_number,
+        }),
+      });
+    } else if (editing) {
       await api(`/api/fibers/${editing}`, { method: "PATCH", body: JSON.stringify(value) });
     } else {
       await api("/api/fibers", { method: "POST", body: JSON.stringify(value) });
@@ -765,7 +782,7 @@ export function AppShell() {
             })}
           </div>
           <div className="row-actions">
-            <button className="btn primary" onClick={() => setCircuitBuilder({})}>New circuit</button>
+            <button className="btn primary" onClick={() => setFiberForm({})}>New circuit</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Download Excel template</button>
             <label className="btn primary">
               Import Excel
@@ -1224,8 +1241,8 @@ export function AppShell() {
       {page === "records" && (
         <div className="panel-page">
           <div className="row-actions" style={{ marginTop: 0, marginBottom: 12 }}>
-            <button className="btn primary" onClick={() => setCircuitBuilder({})}>New circuit</button>
-            <button className="btn" onClick={() => setFiberForm({})}>Add fiber record</button>
+            <button className="btn primary" onClick={() => setFiberForm({})}>New circuit</button>
+            <button className="btn" onClick={() => setFiberForm({})}>Add record</button>
             <button className="btn" onClick={() => setFilters(emptyFilters)}>Clear filters</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/csv")}>Export CSV</button>
             <button className="btn" onClick={() => downloadUrl("/api/export/excel-template")}>Excel template</button>
@@ -1307,7 +1324,7 @@ export function AppShell() {
               </div>
               <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
               <div className="row-actions">
-                <button className="btn" type="button" onClick={() => setCircuitBuilder({ label: selectedFiber.path_label || selectedFiber.circuit_id })}>Edit circuit</button>
+                <button className="btn" type="button" onClick={() => setFiberForm(selectedFiber)}>Edit circuit</button>
               </div>
             </div>
           )}

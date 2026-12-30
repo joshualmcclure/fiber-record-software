@@ -31,6 +31,10 @@ import {
   type Splitter,
 } from "@/lib/types";
 import { tiedEndForPort } from "@/lib/panelTies";
+import { pathLengthMeters } from "@/lib/geo";
+import { fiberColorInfo } from "@/lib/tia598";
+import { portUse } from "@/lib/portOccupancy";
+import { orderedCircuitHops } from "@/lib/pathTrace";
 import { PatchPicker, patchAfterLocation } from "@/components/PatchPicker";
 import { findPanel } from "@/lib/portOccupancy";
 import type { PortJumper } from "@/lib/types";
@@ -1090,6 +1094,150 @@ function withTiedFarEnd<T extends {
   };
 }
 
+type PathPatch = {
+  location_id: string;
+  in_rack: string;
+  in_panel: string;
+  in_port: string;
+  out_rack: string;
+  out_panel: string;
+  out_port: string;
+};
+
+function emptyPatch(): PathPatch {
+  return { location_id: "", in_rack: "", in_panel: "", in_port: "", out_rack: "", out_panel: "", out_port: "" };
+}
+
+function loadPatches(
+  seed: Partial<FiberView>,
+  panels: PatchPanel[],
+  ties: PanelTie[],
+  fibers: FiberView[],
+  jumpers: PortJumper[],
+  sheaths: Sheath[],
+): PathPatch[] {
+  const panel = panels.find((item) =>
+    item.location_id === seed.origin_location_id && item.rack === seed.origin_rack && item.panel === seed.origin_panel,
+  );
+  if (panel && seed.origin_patch) {
+    const hops = orderedCircuitHops({
+      panel,
+      port: seed.origin_patch,
+      panels,
+      fibers,
+      ties,
+      jumpers,
+      sheaths,
+    });
+    if (hops.length > 1) {
+      const patches: PathPatch[] = [];
+      for (const hop of hops.slice(1)) {
+        const last = patches[patches.length - 1];
+        if (last && last.location_id === String(hop.locationId) && !last.out_port) {
+          last.out_rack = hop.rack;
+          last.out_panel = hop.panel;
+          last.out_port = String(hop.port);
+        } else {
+          patches.push({
+            location_id: String(hop.locationId),
+            in_rack: hop.rack,
+            in_panel: hop.panel,
+            in_port: String(hop.port),
+            out_rack: "",
+            out_panel: "",
+            out_port: "",
+          });
+        }
+      }
+      return patches;
+    }
+  }
+  if (seed.term_location_id && seed.term_patch) {
+    return [{
+      location_id: String(seed.term_location_id),
+      in_rack: seed.term_rack ?? "",
+      in_panel: seed.term_panel ?? "",
+      in_port: seed.term_patch ?? "",
+      out_rack: "",
+      out_panel: "",
+      out_port: "",
+    }];
+  }
+  return [];
+}
+
+function PathBuildSummary({
+  startLocationId,
+  startLocation,
+  startRack,
+  startPanel,
+  startPort,
+  patches,
+  locations,
+  panels,
+  ties,
+  fibers,
+  jumpers,
+  sheaths,
+}: {
+  startLocationId: string;
+  startLocation: string;
+  startRack: string;
+  startPanel: string;
+  startPort: string;
+  patches: PathPatch[];
+  locations: Location[];
+  panels: PatchPanel[];
+  ties: PanelTie[];
+  fibers: FiberView[];
+  jumpers: PortJumper[];
+  sheaths: Sheath[];
+}) {
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  let feet = 0;
+  if (startPort) lines.push(`Start ${startLocation} ${startRack}/${startPanel} Port ${startPort}`);
+  let previous = startPort ? { location_id: Number(startLocationId), rack: startRack, panel: startPanel, port: startPort } : null;
+  const startPanelRecord = findPanel(panels, Number(startLocationId), startRack, startPanel);
+  if (startPanelRecord && startPort) {
+    const use = portUse(startPanelRecord, Number(startPort), fibers, jumpers);
+    if (use.used) warnings.push(`Starting port is in use · ${use.label}`);
+  }
+  for (const patch of patches) {
+    const location = locations.find((item) => String(item.id) === patch.location_id)?.name ?? "Location";
+    if (patch.in_port) lines.push(`Patch ${location} ${patch.in_rack}/${patch.in_panel} Port ${patch.in_port}`);
+    if (patch.out_port) lines.push(`Out ${location} ${patch.out_rack}/${patch.out_panel} Port ${patch.out_port}`);
+    const from = previous;
+    if (from && patch.in_port) {
+      const originPanel = panels.find((panel) => panel.location_id === from.location_id && panel.rack === from.rack && panel.panel === from.panel)
+        ?? panels.find((panel) => panel.rack === from.rack && panel.panel === from.panel);
+      const tied = originPanel
+        ? tiedEndForPort(ties, panels, originPanel.location_id, from.rack, from.panel, from.port)
+        : null;
+      const sheath = tied?.sheathId ? sheaths.find((item) => item.id === tied.sheathId) : null;
+      if (sheath) feet += pathLengthMeters(sheath.route) * 3.280839895;
+      const colors = fiberColorInfo(tied?.fiberNumber ?? null);
+      if (tied) lines.push(`Fiber ${tied.fiberNumber}${colors ? ` · ${colors.fiberColor.name} / ${colors.tubeColor.name}` : ""}`);
+    }
+    const inPanel = findPanel(panels, Number(patch.location_id), patch.in_rack, patch.in_panel);
+    if (inPanel && patch.in_port) {
+      const use = portUse(inPanel, Number(patch.in_port), fibers, jumpers);
+      if (use.used) warnings.push(`${location} port ${patch.in_port} is in use · ${use.label}`);
+    }
+    previous = patch.out_port
+      ? { location_id: Number(patch.location_id), rack: patch.out_rack, panel: patch.out_panel, port: patch.out_port }
+      : { location_id: Number(patch.location_id), rack: patch.in_rack, panel: patch.in_panel, port: patch.in_port };
+  }
+  return (
+    <div className="card" style={{ marginTop: 8 }}>
+      <h3>Path so far</h3>
+      {lines.length === 0 ? <p className="muted">Choose the starting point.</p> : lines.map((line) => <div key={line}>{line}</div>)}
+      <div className="muted">Running length {feet ? `${feet.toFixed(1)} ft` : "not mapped yet"}</div>
+      {warnings.map((warning) => <p className="error" key={warning}>{warning}</p>)}
+    </div>
+  );
+}
+
 export function FiberForm({
   initial,
   locations,
@@ -1145,6 +1293,7 @@ export function FiberForm({
   }, panels, panelTies, panelPortFibers));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [patches, setPatches] = useState(() => loadPatches(seed, panels, panelTies, fibers, jumpers, sheaths));
   const fiberNumber = useMemo(() => {
     const n = Number(form.sheath_fiber_number);
     return Number.isInteger(n) ? n : null;
@@ -1175,22 +1324,46 @@ export function FiberForm({
           setError("");
           try {
             if (!form.connector_type.trim()) throw new Error("Connector type is required");
+            if (!form.circuit_id.trim() && patches.length > 0) throw new Error("Path label is required to save a path");
+            const start = {
+              location_id: Number(form.origin_location_id),
+              rack: form.origin_rack,
+              panel: form.origin_panel,
+              port: form.origin_patch,
+            };
+            const stops = [
+              { location_id: start.location_id, in_port: null, out_port: start },
+              ...patches.map((patch, index) => ({
+                location_id: Number(patch.location_id),
+                in_port: { location_id: Number(patch.location_id), rack: patch.in_rack, panel: patch.in_panel, port: patch.in_port },
+                out_port: patch.out_port && index < patches.length - 1
+                  ? { location_id: Number(patch.location_id), rack: patch.out_rack, panel: patch.out_panel, port: patch.out_port }
+                  : patch.out_port
+                    ? { location_id: Number(patch.location_id), rack: patch.out_rack, panel: patch.out_panel, port: patch.out_port }
+                    : null,
+              })),
+            ];
+            if (patches.length > 0 && patches[patches.length - 1].out_port) {
+              throw new Error("The last patch is the end point. Leave its OUT port empty, or add another patch after it.");
+            }
+            if (patches.slice(0, -1).some((patch) => !patch.out_port)) {
+              throw new Error("Each patch before the end point needs an OUT port.");
+            }
             await onSave({
               ...form,
               connector_type: form.connector_type.trim(),
               origin_location_id: Number(form.origin_location_id),
               sheath_id: form.sheath_id ? Number(form.sheath_id) : null,
               sheath_fiber_number: form.sheath_fiber_number ? Number(form.sheath_fiber_number) : null,
-              term_location_id: form.term_location_id ? Number(form.term_location_id) : null,
+              term_location_id: patches[0] ? Number(patches[0].location_id) : null,
+              term_rack: patches[0]?.in_rack || null,
+              term_panel: patches[0]?.in_panel || null,
+              term_patch: patches[0]?.in_port || null,
               term_sheath_fiber_number: form.term_sheath_fiber_number ? Number(form.term_sheath_fiber_number) : null,
-              path_hops: form.path_hops
-                .filter((hop) => hop.location_id && hop.rack && hop.panel && hop.patch)
-                .map((hop) => ({
-                  location_id: Number(hop.location_id),
-                  rack: hop.rack,
-                  panel: hop.panel,
-                  patch: hop.patch,
-                })),
+              path_hops: [],
+              stops: patches.length > 0 ? stops : undefined,
+              replace_label: initial?.path_label || initial?.circuit_id || undefined,
+              create_missing_ties: true,
             });
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not save fiber record");
@@ -1234,7 +1407,7 @@ export function FiberForm({
               Tied ports: this fiber lands on {tiedEnd.farLocationName} rack {tiedEnd.farRack} panel {tiedEnd.farPanel} port {tiedEnd.farPatch} fiber {tiedEnd.fiberNumber}. Route: {tiedEnd.fiberCount} ct{tiedEnd.direction ? ` · ${tiedEnd.direction}` : ""}{tiedEnd.cableId ? ` · ${tiedEnd.cableId}` : " · No map route"}.
             </p>
           )}
-          <label className="field">Origin location
+          <label className="field">Starting point location
             <select
               value={form.origin_location_id}
               onChange={(e) => {
@@ -1256,81 +1429,113 @@ export function FiberForm({
             required
             value={{ rack: form.origin_rack, panel: form.origin_panel, port: form.origin_patch }}
             onChange={(next) => updateOrigin({ origin_rack: next.rack, origin_panel: next.panel, origin_patch: next.port })}
-            rackLabel="Origin rack"
-            panelLabel="Origin panel"
-            portLabel="Origin patch position"
+            rackLabel="Starting rack"
+            panelLabel="Starting panel"
+            portLabel="Starting port"
           />
-          <label className="field">Termination location
-            <select
-              value={form.term_location_id}
-              onChange={(e) => {
-                const next = patchAfterLocation(panels, e.target.value);
-                setForm({ ...form, term_location_id: e.target.value, term_rack: next.rack, term_panel: next.panel, term_patch: next.port });
-              }}
-            >
-              <option value="">Dark / unterminated</option>
-              {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
-            </select>
-          </label>
-          <PatchPicker
-            locationId={form.term_location_id ? Number(form.term_location_id) : null}
-            panels={panels}
-            fibers={fibers}
-            jumpers={jumpers}
-            ignoreFiberId={initial?.id}
-            value={{ rack: form.term_rack, panel: form.term_panel, port: form.term_patch }}
-            onChange={(next) => setForm({ ...form, term_rack: next.rack, term_panel: next.panel, term_patch: next.port })}
-            rackLabel="Term rack"
-            panelLabel="Term panel"
-            portLabel="Term patch position"
-          />
-          <label className="field">Term sheath fiber number<input value={form.term_sheath_fiber_number} onChange={(e) => setForm({ ...form, term_sheath_fiber_number: e.target.value })} /></label>
           <div className="field" style={{ gridColumn: "1 / -1" }}>
-            Same-building patches on this circuit
-            <span className="muted">Add each extra patch this circuit uses. The circuit stays one record, and the path shows every patch.</span>
-            {form.path_hops.map((hop, index) => (
-              <div className="form-grid" key={index} style={{ marginTop: 8 }}>
-                <label className="field">Patch location
-                  <select
-                    value={hop.location_id}
-                    onChange={(e) => {
-                      const next = patchAfterLocation(panels, e.target.value);
-                      setForm({
-                        ...form,
-                        path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, location_id: e.target.value, rack: next.rack, panel: next.panel, patch: next.port } : item),
-                      });
-                    }}
-                  >
-                    <option value="">Select location</option>
-                    {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
-                  </select>
-                </label>
-                <PatchPicker
-                  locationId={hop.location_id ? Number(hop.location_id) : null}
-                  panels={panels}
-                  fibers={fibers}
-                  jumpers={jumpers}
-                  ignoreFiberId={initial?.id}
-                  value={{ rack: hop.rack, panel: hop.panel, port: hop.patch }}
-                  onChange={(next) => setForm({
-                    ...form,
-                    path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, rack: next.rack, panel: next.panel, patch: next.port } : item),
-                  })}
-                  portLabel="Patch position"
-                />
-                <button className="btn" type="button" onClick={() => setForm({ ...form, path_hops: form.path_hops.filter((_, itemIndex) => itemIndex !== index) })}>Remove patch</button>
-              </div>
-            ))}
+            Path patches
+            <span className="muted">Add each next patch in order. The last patch is the end point. If a stop goes in and out, fill the OUT port and the jumper is created on save.</span>
+            {patches.map((patch, index) => {
+              const last = index === patches.length - 1;
+              return (
+                <div className="card" key={index} style={{ marginTop: 8 }}>
+                  <h3>{last ? `Patch ${index + 1} · End point` : `Patch ${index + 1}`}</h3>
+                  <label className="field">Location
+                    <select
+                      value={patch.location_id}
+                      onChange={(e) => {
+                        const next = patchAfterLocation(panels, e.target.value);
+                        setPatches((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, location_id: e.target.value, in_rack: next.rack, in_panel: next.panel, in_port: "", out_rack: next.rack, out_panel: next.panel, out_port: "" } : item));
+                      }}
+                    >
+                      <option value="">Select location</option>
+                      {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                    </select>
+                  </label>
+                  <div className="form-grid">
+                    <PatchPicker
+                      locationId={patch.location_id ? Number(patch.location_id) : null}
+                      panels={panels}
+                      fibers={fibers}
+                      jumpers={jumpers}
+                      ignoreFiberId={initial?.id}
+                      value={{ rack: patch.in_rack, panel: patch.in_panel, port: patch.in_port }}
+                      onChange={(next) => setPatches((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, in_rack: next.rack, in_panel: next.panel, in_port: next.port } : item))}
+                      rackLabel="IN rack"
+                      panelLabel="IN panel"
+                      portLabel="IN port"
+                    />
+                  </div>
+                  <div className="form-grid">
+                    <PatchPicker
+                      locationId={patch.location_id ? Number(patch.location_id) : null}
+                      panels={panels}
+                      fibers={fibers}
+                      jumpers={jumpers}
+                      ignoreFiberId={initial?.id}
+                      value={{ rack: patch.out_rack, panel: patch.out_panel, port: patch.out_port }}
+                      onChange={(next) => setPatches((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, out_rack: next.rack, out_panel: next.panel, out_port: next.port } : item))}
+                      rackLabel="OUT rack"
+                      panelLabel="OUT panel"
+                      portLabel="OUT port, if this stop continues"
+                    />
+                  </div>
+                  <div className="row-actions">
+                    <button className="btn" type="button" disabled={index === 0} onClick={() => setPatches((current) => {
+                      const next = [...current];
+                      [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                      return next;
+                    })}>Move up</button>
+                    <button className="btn" type="button" disabled={last} onClick={() => setPatches((current) => {
+                      const next = [...current];
+                      [next[index + 1], next[index]] = [next[index], next[index + 1]];
+                      return next;
+                    })}>Move down</button>
+                    <button className="btn" type="button" onClick={() => setPatches((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove patch</button>
+                  </div>
+                </div>
+              );
+            })}
             <button
               className="btn"
               type="button"
-              onClick={() => setForm({
-                ...form,
-                path_hops: [...form.path_hops, { location_id: form.origin_location_id, rack: "", panel: "", patch: "" }],
-              })}
+              onClick={() => {
+                const previous = patches[patches.length - 1];
+                const from = previous
+                  ? (previous.out_port
+                    ? { location_id: Number(previous.location_id), rack: previous.out_rack, panel: previous.out_panel, port: previous.out_port }
+                    : null)
+                  : { location_id: Number(form.origin_location_id), rack: form.origin_rack, panel: form.origin_panel, port: form.origin_patch };
+                const tied = from && from.location_id && from.rack && from.panel && from.port
+                  ? tiedEndForPort(panelTies, panels, from.location_id, from.rack, from.panel, from.port)
+                  : null;
+                const next = emptyPatch();
+                if (tied) {
+                  next.location_id = String(tied.farLocationId);
+                  next.in_rack = tied.farRack;
+                  next.in_panel = tied.farPanel;
+                  next.in_port = tied.farPatch;
+                }
+                setPatches((current) => [...current, next]);
+              }}
             >
-              Add same-building patch
+              Add patch
             </button>
+            <PathBuildSummary
+              startLocationId={form.origin_location_id}
+              startLocation={locations.find((location) => String(location.id) === form.origin_location_id)?.name ?? ""}
+              startRack={form.origin_rack}
+              startPanel={form.origin_panel}
+              startPort={form.origin_patch}
+              patches={patches}
+              locations={locations}
+              panels={panels}
+              ties={panelTies}
+              fibers={fibers}
+              jumpers={jumpers}
+              sheaths={sheaths}
+            />
           </div>
           {selectedSheath && (
             <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>

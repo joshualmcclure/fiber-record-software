@@ -37,6 +37,13 @@ export type CircuitBuildInput = {
   fiber_count?: number;
   direction?: string;
   replace_label?: string;
+  customer_id?: string;
+  fiber_type?: string;
+  connector_type?: string;
+  status?: string;
+  notes?: string;
+  sheath_id?: number | null;
+  sheath_fiber_number?: number | null;
 };
 
 function panelFor(panels: PatchPanel[], port: CircuitPort): PatchPanel | null {
@@ -102,17 +109,17 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
 
     const fiberInput: FiberInput = {
       circuit_id: label,
-      customer_id: "",
-      fiber_type: "SMF OS2",
-      connector_type: fromPanel.connector_type || "LC/UPC",
-      status: "Active",
-      notes: "",
+      customer_id: input.customer_id ?? "",
+      fiber_type: input.fiber_type || "SMF OS2",
+      connector_type: input.connector_type || fromPanel.connector_type || "LC/UPC",
+      status: input.status || "Active",
+      notes: input.notes ?? "",
       origin_location_id: from.location_id,
       origin_rack: from.rack,
       origin_panel: from.panel,
       origin_patch: padPort(from.port),
-      sheath_id: tied?.sheathId ?? null,
-      sheath_fiber_number: tied?.fiberNumber ?? null,
+      sheath_id: tied?.sheathId ?? (index === 0 ? input.sheath_id ?? null : null),
+      sheath_fiber_number: tied?.fiberNumber ?? (index === 0 ? input.sheath_fiber_number ?? null : null),
       term_location_id: to.location_id,
       term_rack: to.rack,
       term_panel: to.panel,
