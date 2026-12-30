@@ -1,6 +1,6 @@
 import { guard } from "@/lib/guard";
 import { toCsv } from "@/lib/csv";
-import { listLocations, listPanels, listPoles, listSplitters } from "@/lib/queries";
+import { listLocations, listPanels, listPoles, listPortJumpers, listSplitters } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -28,16 +28,23 @@ const HEADERS = [
   "longitude",
   "notes",
   "connector_type",
+  "port_labels",
+  "feed_from",
+  "calix_shelf",
+  "calix_card",
+  "calix_port",
+  "fiber_destination",
 ];
 
 export async function GET(request: Request) {
   const denied = await guard(request);
   if (denied) return denied;
-  const [locations, poles, panels, splitters] = await Promise.all([
+  const [locations, poles, panels, splitters, jumpers] = await Promise.all([
     listLocations(),
     listPoles(),
     listPanels(),
     listSplitters(),
+    listPortJumpers(),
   ]);
   const csv = toCsv(HEADERS, [
     ...poles.map((pole) => [
@@ -63,6 +70,12 @@ export async function GET(request: Request) {
       pole.latitude,
       pole.longitude,
       pole.notes,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
       "",
     ]),
     ...locations.map((location) => [
@@ -93,6 +106,12 @@ export async function GET(request: Request) {
       location.longitude,
       location.notes,
       "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
     ]),
     ...panels.map((panel) => [
       "patch_panel",
@@ -118,6 +137,12 @@ export async function GET(request: Request) {
       "",
       panel.notes,
       panel.connector_type,
+      "",
+      "",
+      "",
+      "",
+      "",
+      panel.fiber_destination,
     ]),
     ...splitters.map((splitter) => [
       "splitter",
@@ -143,6 +168,43 @@ export async function GET(request: Request) {
       "",
       splitter.notes,
       "",
+      (splitter.port_labels ?? []).map((label, index) => (label ? `${index + 1}: ${label}` : "")).filter(Boolean).join("; "),
+      splitter.feed_from_location_name || splitter.feed_from_custom || "",
+      splitter.calix_shelf ?? "",
+      splitter.calix_card ?? "",
+      splitter.calix_port ?? "",
+      "",
+    ]),
+    ...jumpers.map((jumper) => [
+      "port_jumper",
+      jumper.id,
+      jumper.path_label,
+      "",
+      "",
+      "Port Jumper",
+      "",
+      jumper.length_feet ?? "",
+      "",
+      "",
+      jumper.location_name,
+      jumper.a_rack,
+      jumper.a_panel,
+      jumper.a_port,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      `${jumper.notes ? `${jumper.notes} ` : ""}↔ ${jumper.b_rack}/${jumper.b_panel} Port ${jumper.b_port}`,
+      jumper.connector_type,
+      "",
+      "",
+      "",
+      "",
+      "",
+      jumper.path_label,
     ]),
   ]);
   return new Response(csv, {

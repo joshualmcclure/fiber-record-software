@@ -1,6 +1,16 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
+
+const josefin = localFont({
+  src: [
+    { path: "../fonts/JosefinSans-Light.ttf", weight: "300", style: "normal" },
+    { path: "../fonts/JosefinSans-SemiBold.ttf", weight: "600", style: "normal" },
+  ],
+  variable: "--font-strandtrace",
+  display: "swap",
+});
 
 const plexSans = IBM_Plex_Sans({
   variable: "--font-sans",
@@ -15,8 +25,15 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Fiber Record",
+  title: "StrandTrace",
   description: "Track fiber terminations, patch panels, and cable routes on an interactive map.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/strandtrace-icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export default function RootLayout({
@@ -26,7 +43,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={`${plexSans.variable} ${plexMono.variable}`}>{children}</body>
+      <body className={`${plexSans.variable} ${plexMono.variable} ${josefin.variable}`}>{children}</body>
     </html>
   );
 }

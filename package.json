@@ -6,10 +6,12 @@
     "dev": "next dev --turbopack --port 3000",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-fiber-groups.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-tied-far-end.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-circuit-attachments.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-fiber-design.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "fflate": "^0.8.4",
     "leaflet": "^1.9.4",
     "next": "15.5.9",
     "papaparse": "^5.7.2",

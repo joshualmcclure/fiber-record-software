@@ -13,6 +13,7 @@ import {
   useMapEvents,
 } from "react-leaflet";
 import L from "leaflet";
+import { formatFiberCounts } from "@/lib/fiberCounts";
 import { nearestPole } from "@/lib/geo";
 import {
   plantLayerForSite,
@@ -190,6 +191,7 @@ export function MapCanvas({
   selectedLocation,
   selectedPoleId,
   selectedSheathId,
+  highlightSheathIds,
   selectedFiber,
   draftRoute,
   editRoute,
@@ -212,6 +214,7 @@ export function MapCanvas({
   selectedLocation: Location | null;
   selectedPoleId: number | null;
   selectedSheathId: number | null;
+  highlightSheathIds?: number[];
   selectedFiber: FiberView | null;
   draftRoute: LatLng[];
   editRoute: LatLng[];
@@ -285,7 +288,7 @@ export function MapCanvas({
       <MapClicks mode={mode} poles={poles} onPlace={onPlace} onDrawPoint={onDrawPoint} />
 
       {sheaths.map((sheath) => {
-        const selected = sheath.id === selectedSheathId || sheath.id === selectedFiber?.sheath_id;
+        const selected = sheath.id === selectedSheathId || sheath.id === selectedFiber?.sheath_id || (highlightSheathIds ?? []).includes(sheath.id);
         const route = mode === "edit" && sheath.id === selectedSheathId ? editRoute : sheath.route;
         if (route.length < 2) return null;
         const used = fibers.filter((fiber) => fiber.sheath_id === sheath.id).length;
@@ -301,12 +304,12 @@ export function MapCanvas({
             eventHandlers={{ click: () => onSelectSheath(sheath.id) }}
           >
             <Tooltip sticky>
-              {sheath.cable_id} · {sheath.fiber_count} ct · {used}/{sheath.fiber_count} assigned
+              {sheath.cable_id} · {formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · {used}/{sheath.fiber_count} assigned
             </Tooltip>
             <Popup>
               <strong>{sheath.cable_id}</strong>
               <div>{sheath.name}</div>
-              <div>{sheath.fiber_count}-fiber cable · {sheath.cable_type}</div>
+              <div>{formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · {sheath.cable_type}</div>
               <div>Utilization {used} / {sheath.fiber_count}</div>
               <div>{sheath.status}</div>
               <div>{route.length} waypoints</div>

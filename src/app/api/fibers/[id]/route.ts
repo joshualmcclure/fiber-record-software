@@ -1,5 +1,5 @@
 import { asInt, badRequest, guard, json, notFound } from "@/lib/guard";
-import { deleteFiber, fiberExceedsSheath, getFiber, updateFiber } from "@/lib/queries";
+import { applyPanelTieToFiber, deleteFiber, fiberExceedsSheath, getFiber, updateFiber } from "@/lib/queries";
 import { parseFiberBody, readJson } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +25,12 @@ export async function PATCH(request: Request, context: Ctx) {
   if (!body) return badRequest("Invalid JSON body");
   const parsed = parseFiberBody(body);
   if ("error" in parsed) return badRequest(parsed.error ?? "Invalid fiber record");
-  const sizeError = await fiberExceedsSheath(parsed.value.sheath_id, parsed.value.sheath_fiber_number);
+  const tied = await applyPanelTieToFiber(parsed.value, id);
+  if ("error" in tied) return badRequest(tied.error);
+  const sizeError = await fiberExceedsSheath(tied.sheath_id, tied.sheath_fiber_number);
   if (sizeError) return badRequest(sizeError);
   try {
-    const updated = await updateFiber(id, parsed.value);
+    const updated = await updateFiber(id, tied);
     if (!updated) return notFound("Fiber record not found");
     return json(updated);
   } catch {

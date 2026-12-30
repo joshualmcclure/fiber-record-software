@@ -15,6 +15,7 @@ export const SPLICE_MOUNTS = ["Aerial/Pole", "Vault/Underground", "Pedestal", "H
 export const CABINET_MOUNTS = ["Pad", "Pole", "Wall"] as const;
 
 export const CABLE_SIZES = [6, 12, 24, 48, 72, 96, 144, 288, 432] as const;
+export const ROUTE_DIRECTIONS = ["North", "South", "East", "West", "NE", "NW", "SE", "SW"] as const;
 export const PANEL_SIZES = [6, 12, 24, 48, 72, 96, 144] as const;
 export const CABINET_SIZES = [72, 144, 288, 432, 576, 864] as const;
 export const SPLITTER_SIZES = [
@@ -32,6 +33,53 @@ export const SPLITTER_SIZES = [
 ] as const;
 
 export const FIBER_TYPES = ["SMF OS2", "MMF OM3", "MMF OM4"] as const;
+export const CIRCUIT_TYPES = [
+  "Dark Fiber",
+  "Ethernet",
+  "DIA (Dedicated Internet)",
+  "Transport",
+  "Wavelength",
+  "PON",
+  "Private Line",
+  "Voice / SIP",
+  "Management",
+] as const;
+export const CIRCUIT_SPEEDS = ["100M", "1G", "2.5G", "10G", "25G", "40G", "100G", "200G", "400G", "N/A (Dark)"] as const;
+export const CUSTOM_CIRCUIT_VALUE = "Custom...";
+export const CIRCUIT_SERVICES = ["Phone", "Internet", "Cable TV", "IP TV"] as const;
+
+export function normalizeServices(value: unknown): string[] {
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return [];
+    if (text.startsWith("[")) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = text.split(/[;,]/);
+      }
+    } else {
+      raw = text.split(/[;,]/);
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const services: string[] = [];
+  for (const item of raw) {
+    const name = String(item ?? "").trim().slice(0, 40);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    services.push(name);
+  }
+  return services;
+}
+
+export function formatServices(services: string[] | null | undefined): string {
+  return (services ?? []).join(", ");
+}
 export const CONNECTOR_GROUPS = [
   { label: "LC", options: ["LC/UPC", "LC/APC", "LC Duplex"] },
   { label: "SC", options: ["SC/UPC", "SC/APC", "SC Duplex"] },
@@ -101,6 +149,7 @@ export type Sheath = {
   cable_id: string;
   name: string;
   fiber_count: number;
+  fiber_counts: number[];
   cable_type: string;
   status: string;
   overlay_color: string;
@@ -133,9 +182,22 @@ export type FiberRecord = {
   term_panel: string | null;
   term_patch: string | null;
   term_sheath_fiber_number: number | null;
+  path_hops: FiberPathHop[];
+  path_id: number | null;
+  path_label: string;
+  circuit_type: string | null;
+  circuit_speed: string | null;
+  services: string[];
   is_sample: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type FiberPathHop = {
+  location_id: number;
+  rack: string;
+  panel: string;
+  patch: string;
 };
 
 export type FiberView = FiberRecord & {
@@ -153,6 +215,67 @@ export type PatchPanel = {
   panel: string;
   port_count: number;
   connector_type: string;
+  notes: string;
+  fiber_destination: string;
+  is_sample: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PanelPortFiber = {
+  id: number;
+  panel_id: number;
+  port: number;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_fiber_number: number;
+};
+
+export type PortJumper = {
+  id: number;
+  location_id: number;
+  location_name: string;
+  a_panel_id: number;
+  a_port: number;
+  a_rack: string;
+  a_panel: string;
+  b_panel_id: number;
+  b_port: number;
+  b_rack: string;
+  b_panel: string;
+  connector_type: string;
+  length_feet: number | null;
+  notes: string;
+  path_id: number | null;
+  path_label: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type PanelTie = {
+  id: number;
+  sheath_id: number | null;
+  cable_id: string | null;
+  sheath_name: string | null;
+  fiber_count: number;
+  fiber_counts: number[];
+  direction: string;
+  a_panel_id: number;
+  b_panel_id: number;
+  a_location_id: number;
+  b_location_id: number;
+  a_location_name: string;
+  b_location_name: string;
+  a_rack: string;
+  b_rack: string;
+  a_panel: string;
+  b_panel: string;
+  a_port_count: number;
+  b_port_count: number;
+  a_start_port: number;
+  b_start_port: number;
+  sheath_start_fiber: number;
+  port_count: number;
   notes: string;
   is_sample: boolean;
   created_at: string;
@@ -173,6 +296,13 @@ export type Splitter = {
   feeder_sheath_id: number | null;
   feeder_cable_id: string | null;
   feeder_fiber_number: number | null;
+  feed_from_location_id: number | null;
+  feed_from_location_name: string | null;
+  feed_from_custom: string;
+  calix_shelf: string;
+  calix_card: string;
+  calix_port: string;
+  port_labels: string[];
   notes: string;
   is_sample: boolean;
   created_at: string;
@@ -185,7 +315,11 @@ export type Bootstrap = {
   sheaths: Sheath[];
   fibers: FiberView[];
   panels: PatchPanel[];
+  panelTies: PanelTie[];
+  panelPortFibers: PanelPortFiber[];
+  portJumpers: PortJumper[];
   splitters: Splitter[];
+  attachmentCounts: Record<string, number>;
   samplePresent: boolean;
 };
 
@@ -199,6 +333,7 @@ export type FiberFilters = {
   fiberNumber: string;
   status: string;
   circuit: string;
+  service: string;
 };
 
 export function normalizeSiteType(value: string): string {

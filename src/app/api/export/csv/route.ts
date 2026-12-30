@@ -2,6 +2,7 @@ import { guard } from "@/lib/guard";
 import { toCsv } from "@/lib/csv";
 import { listFibers } from "@/lib/queries";
 import { fiberColorLabel } from "@/lib/tia598";
+import { formatServices } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,11 @@ export async function GET(request: Request) {
       "term_panel",
       "term_patch",
       "term_sheath_fiber_number",
+      "path_hops",
+      "path_label",
+      "circuit_type",
+      "circuit_speed",
+      "services",
       "notes",
     ],
     fibers.map((fiber) => [
@@ -50,6 +56,11 @@ export async function GET(request: Request) {
       fiber.term_panel ?? "",
       fiber.term_patch ?? "",
       fiber.term_sheath_fiber_number ?? "",
+      JSON.stringify(fiber.path_hops ?? []),
+      fiber.path_label || fiber.circuit_id,
+      fiber.circuit_type ?? "",
+      fiber.circuit_speed ?? "",
+      formatServices(fiber.services),
       fiber.notes,
     ]),
   );
