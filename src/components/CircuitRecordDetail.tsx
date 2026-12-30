@@ -59,7 +59,10 @@ export function CircuitRecordDetail({
         </div>
       )}
       <div className="row-actions circuit-detail-actions">
-        <a className="btn primary" href={`/circuit-export?fiber=${group.aFiber.id}${group.label !== "Untitled" ? `&label=${encodeURIComponent(group.label)}` : ""}`}>
+        <a className="btn primary" href={`/fiber-design?fiber=${group.aFiber.id}${group.label !== "Untitled" ? `&label=${encodeURIComponent(group.label)}` : ""}`}>
+          Fiber Design
+        </a>
+        <a className="btn" href={`/circuit-export?fiber=${group.aFiber.id}${group.label !== "Untitled" ? `&label=${encodeURIComponent(group.label)}` : ""}`}>
           Print
         </a>
         <button className="btn" type="button" onClick={onEdit}>Edit</button>
