@@ -3,6 +3,7 @@ import {
   DEFAULT_CONNECTOR,
   FIBER_STATUSES,
   FIBER_TYPES,
+  normalizeServices,
   LEGACY_SITE_TYPES,
   SHEATH_STATUSES,
   SITE_TYPES,
@@ -195,6 +196,7 @@ export function parseFiberBody(body: Record<string, unknown>): { error: string }
       path_hops: parsePathHops(body.path_hops),
       circuit_type: asOptionalText(body.circuit_type, 80),
       circuit_speed: asOptionalText(body.circuit_speed, 40),
+      services: normalizeServices(body.services),
     },
   };
 }

@@ -12,8 +12,10 @@ import {
   CABLE_SIZES,
   ROUTE_DIRECTIONS,
   CONNECTOR_GROUPS,
+  CIRCUIT_SERVICES,
   CIRCUIT_SPEEDS,
   CIRCUIT_TYPES,
+  normalizeServices,
   CUSTOM_CIRCUIT_VALUE,
   CUSTOM_CONNECTOR,
   DEFAULT_CONNECTOR,
@@ -700,6 +702,43 @@ export function SheathForm({
   );
 }
 
+function OtherService({ services, onChange }: { services: string[]; onChange: (services: string[]) => void }) {
+  const extras = services.filter((service) => !CIRCUIT_SERVICES.some((preset) => preset.toLowerCase() === service.toLowerCase()));
+  const [draft, setDraft] = useState("");
+  return (
+    <div className="other-service">
+      {extras.length > 0 && (
+        <div className="service-chips">
+          {extras.map((service) => (
+            <button
+              key={service}
+              type="button"
+              className="btn service-chip selected"
+              onClick={() => onChange(services.filter((item) => item !== service))}
+            >
+              {service} ×
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="other-service-row">
+        <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Other service" />
+        <button
+          className="btn"
+          type="button"
+          onClick={() => {
+            const next = normalizeServices([...services, draft]);
+            onChange(next);
+            setDraft("");
+          }}
+        >
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function PresetField({
   label,
   value,
@@ -1371,6 +1410,7 @@ export function FiberForm({
     customer_id: seed.customer_id ?? "",
     circuit_type: seed.circuit_type ?? "",
     circuit_speed: seed.circuit_speed ?? "",
+    services: normalizeServices(seed.services),
     fiber_type: seed.fiber_type ?? "SMF OS2",
     connector_type: seed.connector_type ?? DEFAULT_CONNECTOR,
     status: seed.status ?? "Spare",
@@ -1540,6 +1580,34 @@ export function FiberForm({
             presets={CIRCUIT_SPEEDS}
             onChange={(circuit_speed) => setForm({ ...form, circuit_speed })}
           />
+          <div className="field" style={{ gridColumn: "1 / -1" }}>
+            Services
+            <div className="service-chips">
+              {CIRCUIT_SERVICES.map((service) => {
+                const selected = form.services.some((item) => item.toLowerCase() === service.toLowerCase());
+                return (
+                  <button
+                    key={service}
+                    type="button"
+                    className={`btn service-chip${selected ? " selected" : ""}`}
+                    aria-pressed={selected}
+                    onClick={() => setForm({
+                      ...form,
+                      services: selected
+                        ? form.services.filter((item) => item.toLowerCase() !== service.toLowerCase())
+                        : [...form.services, service],
+                    })}
+                  >
+                    {service}
+                  </button>
+                );
+              })}
+            </div>
+            <OtherService
+              services={form.services}
+              onChange={(services) => setForm({ ...form, services })}
+            />
+          </div>
           <label className="field">Sheath / cable
             <select value={form.sheath_id} onChange={(e) => setForm({ ...form, sheath_id: e.target.value })}>
               <option value="">None</option>

@@ -16,6 +16,7 @@ export type FiberRecordGroup = {
   fiberType: string;
   circuitType: string;
   circuitSpeed: string;
+  services: string[];
 };
 
 type PortRef = {
@@ -244,6 +245,7 @@ export function groupFiberRecords(
       fiberType: aFiber.fiber_type,
       circuitType: orderedMembers.find((fiber) => fiber.circuit_type)?.circuit_type ?? "",
       circuitSpeed: orderedMembers.find((fiber) => fiber.circuit_speed)?.circuit_speed ?? "",
+      services: orderedMembers.find((fiber) => (fiber.services ?? []).length > 0)?.services ?? [],
     });
   }
 
@@ -272,6 +274,7 @@ function fiberHaystack(
     fiber.customer_id,
     fiber.circuit_type,
     fiber.circuit_speed,
+    ...(fiber.services ?? []),
     fiber.origin_location_name,
     fiber.term_location_name,
     fiber.cable_id,
@@ -343,7 +346,7 @@ export function groupMatchesFilters(
       jumper.notes,
     ]).join(" ").toLowerCase();
     const zText = group.fibers.flatMap((fiber) => fiberPorts(fiber).map((port) => panelFor(panels, port)?.fiber_destination ?? "")).join(" ").toLowerCase();
-    const hay = `${group.label} ${group.aLocation} ${group.zLocation} ${group.aLocationName} ${group.zLocationName} ${group.fibers.map((fiber) => fiberHaystack(fiber, locations, splitters)).join(" ")} ${jumperText} ${zText}`.toLowerCase();
+    const hay = `${group.label} ${group.aLocation} ${group.zLocation} ${group.aLocationName} ${group.zLocationName} ${group.services.join(" ")} ${group.fibers.map((fiber) => fiberHaystack(fiber, locations, splitters)).join(" ")} ${jumperText} ${zText}`.toLowerCase();
     if (!hay.includes(q)) return false;
   }
   if (filters.locationId) {
@@ -377,6 +380,10 @@ export function groupMatchesFilters(
     String(fiber.term_sheath_fiber_number ?? "") === filters.fiberNumber,
   )) return false;
   if (filters.status && !group.fibers.some((fiber) => fiber.status === filters.status) && group.status !== filters.status) return false;
+  if (filters.service) {
+    const needle = filters.service.toLowerCase();
+    if (!group.services.some((service) => service.toLowerCase() === needle)) return false;
+  }
   if (filters.circuit) {
     const needle = filters.circuit.toLowerCase();
     if (!group.fibers.some((fiber) => `${fiber.circuit_id} ${fiber.path_label}`.toLowerCase().includes(needle)) && !group.label.toLowerCase().includes(needle)) {

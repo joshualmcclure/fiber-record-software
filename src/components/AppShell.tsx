@@ -74,6 +74,7 @@ const emptyFilters: FiberFilters = {
   fiberNumber: "",
   status: "",
   circuit: "",
+  service: "",
 };
 
 const defaultPlantLayers: Record<PlantLayer, boolean> = {
@@ -500,6 +501,7 @@ export function AppShell() {
           sheath_fiber_number: value.sheath_fiber_number,
           circuit_type: value.circuit_type,
           circuit_speed: value.circuit_speed,
+          services: value.services,
         }),
       });
     } else if (editing) {
@@ -1337,6 +1339,15 @@ export function AppShell() {
               </select>
             </label>
             <label className="field">Circuit<input value={filters.circuit} onChange={(e) => setFilters({ ...filters, circuit: e.target.value })} /></label>
+            <label className="field">Service
+              <select value={filters.service} onChange={(e) => setFilters({ ...filters, service: e.target.value })}>
+                <option value="">All services</option>
+                <option>Phone</option>
+                <option>Internet</option>
+                <option>Cable TV</option>
+                <option>IP TV</option>
+              </select>
+            </label>
           </div>
           <div className="record-cards">
             {filteredGroups.map((group) => (
@@ -1349,10 +1360,11 @@ export function AppShell() {
                 <strong>{group.label}</strong>
                 <span className={`status ${group.status}`}>{group.status}</span>
                 <div>{group.aLocationName} → {group.zLocationName}</div>
-                {(group.circuitType || group.circuitSpeed) && (
+                {(group.circuitType || group.circuitSpeed || group.services.length > 0) && (
                   <div className="circuit-meta">
                     {group.circuitType && <span>{group.circuitType}</span>}
                     {group.circuitSpeed && <span>{group.circuitSpeed}</span>}
+                    {group.services.map((service) => <span key={service}>{service}</span>)}
                   </div>
                 )}
                 <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
@@ -1373,10 +1385,11 @@ export function AppShell() {
                     <td>
                       <div>{group.label}</div>
                       <div className="muted">{group.customerId || "No customer"} · {group.fiberType}</div>
-                      {(group.circuitType || group.circuitSpeed) && (
+                      {(group.circuitType || group.circuitSpeed || group.services.length > 0) && (
                         <div className="circuit-meta">
                           {group.circuitType && <span>{group.circuitType}</span>}
                           {group.circuitSpeed && <span>{group.circuitSpeed}</span>}
+                          {group.services.map((service) => <span key={service}>{service}</span>)}
                         </div>
                       )}
                     </td>

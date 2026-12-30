@@ -34,6 +34,7 @@ export type CircuitExport = {
   z_location: string;
   circuit_type: string;
   circuit_speed: string;
+  services: string[];
   total_feet: string;
   exported_at: string;
   rows: CircuitHopRow[];
@@ -219,6 +220,9 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
   const circuitSpeed = startFiber?.circuit_speed
     || plant.fibers.find((fiber) => (fiber.path_label || fiber.circuit_id) === label && fiber.circuit_speed)?.circuit_speed
     || "";
+  const services = (startFiber?.services?.length ? startFiber.services : null)
+    || plant.fibers.find((fiber) => (fiber.path_label || fiber.circuit_id) === label && fiber.services?.length)?.services
+    || [];
   const exported = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     year: "numeric",
@@ -234,6 +238,7 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
     z_location: rows[rows.length - 1]?.location ?? "",
     circuit_type: circuitType,
     circuit_speed: circuitSpeed,
+    services,
     total_feet: rows[rows.length - 1]?.total_feet || "0.0",
     exported_at: `${exported} ET`,
     rows,
@@ -247,6 +252,7 @@ export function circuitExportCsv(report: CircuitExport): string {
     ["Z location", report.z_location],
     ["Circuit type", report.circuit_type],
     ["Speed", report.circuit_speed],
+    ["Services", report.services.join(", ")],
     ["Total length ft", report.total_feet],
     ["Export date", report.exported_at],
     [],
@@ -265,6 +271,7 @@ export function circuitExportSheet(report: CircuitExport): string[][] {
     ["Z location", report.z_location],
     ["Circuit type", report.circuit_type],
     ["Speed", report.circuit_speed],
+    ["Services", report.services.join(", ")],
     ["Total length ft", report.total_feet],
     ["Export date", report.exported_at],
     [],

@@ -607,6 +607,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
       notes: keepText(cell(row, "notes"), existingFiber?.notes),
       circuit_type: keepText(cell(row, "circuit_type", "type"), existingFiber?.circuit_type),
       circuit_speed: keepText(cell(row, "circuit_speed", "speed"), existingFiber?.circuit_speed),
+      services: cell(row, "services", "service") || existingFiber?.services || [],
       origin_location_id: origin.id,
       origin_rack: keepText(cell(row, "origin_rack", "rack"), existingFiber?.origin_rack),
       origin_panel: keepText(cell(row, "origin_panel", "panel"), existingFiber?.origin_panel),
@@ -647,6 +648,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
           || !sameValue(current.notes, tied.notes)
           || !sameValue(current.circuit_type, tied.circuit_type)
           || !sameValue(current.circuit_speed, tied.circuit_speed)
+          || JSON.stringify(current.services ?? []) !== JSON.stringify(tied.services ?? [])
           || !sameValue(current.origin_location_id, tied.origin_location_id)
           || !sameValue(current.origin_rack, tied.origin_rack)
           || !sameValue(current.origin_panel, tied.origin_panel)
@@ -736,6 +738,7 @@ const FIBER_EXPORT_HEADERS = [
   "path_label",
   "circuit_type",
   "circuit_speed",
+  "services",
   "notes",
 ];
 
@@ -766,7 +769,7 @@ export function excelTemplateSheets(): SheetTable[] {
       name: "Fiber Records",
       rows: [
         FIBER_EXPORT_HEADERS,
-        ["", "CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "", "", "", "", "[]", "CKT-900", "Ethernet", "1G", "Delete this example row"],
+        ["", "CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "", "", "", "", "[]", "CKT-900", "Ethernet", "1G", "Internet, Phone", "Delete this example row"],
       ],
     },
   ];

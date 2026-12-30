@@ -46,6 +46,40 @@ export const CIRCUIT_TYPES = [
 ] as const;
 export const CIRCUIT_SPEEDS = ["100M", "1G", "2.5G", "10G", "25G", "40G", "100G", "200G", "400G", "N/A (Dark)"] as const;
 export const CUSTOM_CIRCUIT_VALUE = "Custom...";
+export const CIRCUIT_SERVICES = ["Phone", "Internet", "Cable TV", "IP TV"] as const;
+
+export function normalizeServices(value: unknown): string[] {
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    const text = value.trim();
+    if (!text) return [];
+    if (text.startsWith("[")) {
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        raw = text.split(/[;,]/);
+      }
+    } else {
+      raw = text.split(/[;,]/);
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const services: string[] = [];
+  for (const item of raw) {
+    const name = String(item ?? "").trim().slice(0, 40);
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    services.push(name);
+  }
+  return services;
+}
+
+export function formatServices(services: string[] | null | undefined): string {
+  return (services ?? []).join(", ");
+}
 export const CONNECTOR_GROUPS = [
   { label: "LC", options: ["LC/UPC", "LC/APC", "LC Duplex"] },
   { label: "SC", options: ["SC/UPC", "SC/APC", "SC Duplex"] },
@@ -153,6 +187,7 @@ export type FiberRecord = {
   path_label: string;
   circuit_type: string | null;
   circuit_speed: string | null;
+  services: string[];
   is_sample: boolean;
   created_at: string;
   updated_at: string;
@@ -298,6 +333,7 @@ export type FiberFilters = {
   fiberNumber: string;
   status: string;
   circuit: string;
+  service: string;
 };
 
 export function normalizeSiteType(value: string): string {

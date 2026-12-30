@@ -51,6 +51,7 @@ export type CircuitBuildInput = {
   sheath_fiber_number?: number | null;
   circuit_type?: string | null;
   circuit_speed?: string | null;
+  services?: string[];
 };
 
 function panelFor(panels: PatchPanel[], port: CircuitPort): PatchPanel | null {
@@ -161,6 +162,7 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       path_hops: [],
       circuit_type: input.circuit_type ?? null,
       circuit_speed: input.circuit_speed ?? null,
+      services: input.services ?? [],
     };
     const existingFibers = await listFibers();
     const farBusy = fiberOnPort(existingFibers, to.location_id, to.rack, to.panel, to.port);
@@ -204,7 +206,7 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
 
   if (pathId) {
     await setPathLabel(pathId, label);
-    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
+    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null, services: input.services ?? [] });
   }
   if (input.replace_label && input.replace_label.trim() && input.replace_label.trim() !== label) {
     await renameCircuitAttachments(input.replace_label, label);

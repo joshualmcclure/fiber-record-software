@@ -67,6 +67,7 @@ export default function CircuitExportPage() {
       <p>Z end: {report.z_location || "—"}</p>
       {report.circuit_type && <p>Circuit type: {report.circuit_type}</p>}
       {report.circuit_speed && <p>Speed: {report.circuit_speed}</p>}
+      {report.services?.length > 0 && <p>Services: {report.services.join(", ")}</p>}
       <p>Total length: {report.total_feet ? `${report.total_feet} ft` : "—"}</p>
       <p>Exported: {report.exported_at}</p>
       <h2>OTDR & Paperwork</h2>

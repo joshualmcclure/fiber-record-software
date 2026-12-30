@@ -588,6 +588,13 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .circuit-hop-fiber { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
 .circuit-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .circuit-meta span { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; color: var(--text); }
+.service-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.service-chip { min-height: 44px; border-radius: 999px; }
+.service-chip.selected { background: #123844; border-color: var(--cyan); color: #d7fffb; }
+.other-service { display: grid; gap: 8px; margin-top: 8px; }
+.other-service-row { display: flex; gap: 8px; }
+.other-service-row input { flex: 1; }
+.other-service-row .btn { min-height: 44px; }
 .circuit-attachments { margin-top: 14px; }
 .attachment-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
 .attachment-list li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }

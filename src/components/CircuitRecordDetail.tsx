@@ -51,10 +51,11 @@ export function CircuitRecordDetail({
         {" · "}
         {group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}
       </div>
-      {(group.circuitType || group.circuitSpeed) && (
+      {(group.circuitType || group.circuitSpeed || group.services.length > 0) && (
         <div className="circuit-meta">
           {group.circuitType && <span>{group.circuitType}</span>}
           {group.circuitSpeed && <span>{group.circuitSpeed}</span>}
+          {group.services.map((service) => <span key={service}>{service}</span>)}
         </div>
       )}
       <div className="row-actions circuit-detail-actions">

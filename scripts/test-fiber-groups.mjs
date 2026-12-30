@@ -135,6 +135,7 @@ const emptyFilters = {
   fiberNumber: "",
   status: "",
   circuit: "",
+  service: "",
 };
 
 assert.equal(groupMatchesFilters(etc, { ...emptyFilters, q: "city hall" }, [], [], jumpers, panels), true);
@@ -183,5 +184,15 @@ assert.equal(typed?.circuitType, "Ethernet");
 assert.equal(typed?.circuitSpeed, "10G");
 assert.equal(groupMatchesFilters(typed, { ...emptyFilters, q: "10g" }, [], [], jumpers, panels), true);
 assert.equal(groupMatchesFilters(typed, { ...emptyFilters, q: "ethernet" }, [], [], jumpers, panels), true);
+
+const served = groupFiberRecords(
+  etc.fibers.map((fiber) => ({ ...fiber, services: ["Internet", "Phone"] })),
+  panels,
+  jumpers,
+).find((group) => group.label === "ETC TEST 1");
+assert.deepEqual(served?.services, ["Internet", "Phone"]);
+assert.equal(groupMatchesFilters(served, { ...emptyFilters, q: "phone" }, [], [], jumpers, panels), true);
+assert.equal(groupMatchesFilters(served, { ...emptyFilters, service: "Internet" }, [], [], jumpers, panels), true);
+assert.equal(groupMatchesFilters(served, { ...emptyFilters, service: "Cable TV" }, [], [], jumpers, panels), false);
 
 console.log("fiber group tests passed");

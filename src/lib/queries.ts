@@ -4,7 +4,7 @@ import type { FiberRecord, FiberView, LatLng, Location, PanelPortFiber, PanelTie
 import { fiberOnPort, padPort, sheathConnectsLocations, tiedEndForPort } from "./panelTies";
 import { normalizeFiberCounts } from "./fiberCounts";
 import { normalizePortLabels } from "./splitterPorts";
-import { normalizeSiteType } from "./types";
+import { normalizeServices, normalizeSiteType } from "./types";
 import { deleteCircuitAttachments, renameCircuitAttachments } from "./circuitAttachmentStore";
 
 function parseRoute(value: unknown): LatLng[] {
@@ -93,6 +93,7 @@ function mapFiber(row: FiberView): FiberView {
     path_label: row.path_label || row.circuit_id || "",
     circuit_type: row.circuit_type?.trim() || null,
     circuit_speed: row.circuit_speed?.trim() || null,
+    services: normalizeServices(row.services),
   };
 }
 
@@ -126,7 +127,11 @@ const FIBER_SELECT = `
     s.name as sheath_name,
     cp.label as path_label,
     coalesce(nullif(cp.circuit_type, ''), f.circuit_type) as circuit_type,
-    coalesce(nullif(cp.circuit_speed, ''), f.circuit_speed) as circuit_speed
+    coalesce(nullif(cp.circuit_speed, ''), f.circuit_speed) as circuit_speed,
+    case
+      when cp.id is not null and cp.services is not null and cp.services <> '[]'::jsonb then cp.services
+      else coalesce(f.services, '[]'::jsonb)
+    end as services
   from fiber_records f
   left join circuit_paths cp on cp.id = f.path_id
   join locations ol on ol.id = f.origin_location_id
@@ -353,6 +358,7 @@ export type FiberInput = {
   path_hops?: { location_id: number; rack: string; panel: string; patch: string }[];
   circuit_type?: string | null;
   circuit_speed?: string | null;
+  services?: string[];
 };
 
 export async function createFiber(input: FiberInput): Promise<FiberView> {
@@ -362,8 +368,8 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       origin_location_id, origin_rack, origin_panel, origin_patch,
       sheath_id, sheath_fiber_number,
       term_location_id, term_rack, term_panel, term_patch, term_sheath_fiber_number, path_hops,
-      circuit_type, circuit_speed
-    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20)
+      circuit_type, circuit_speed, services
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb,$19,$20,$21::jsonb)
     returning id`,
     [
       input.circuit_id,
@@ -386,13 +392,14 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       JSON.stringify(input.path_hops ?? []),
       input.circuit_type?.trim() || null,
       input.circuit_speed?.trim() || null,
+      JSON.stringify(normalizeServices(input.services)),
     ],
   );
   const created = await getFiber(Number(rows[0].id));
   if (!created) throw new Error("Fiber record was not created");
   await syncPortFibersFromFiber(created);
   const pathId = await ensureFiberPath(created.id, input.circuit_id);
-  await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
+  await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null, services: input.services ?? [] });
   return (await getFiber(created.id)) ?? created;
 }
 
@@ -404,7 +411,7 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       sheath_id = $12, sheath_fiber_number = $13,
       term_location_id = $14, term_rack = $15, term_panel = $16, term_patch = $17,
       term_sheath_fiber_number = $18, path_hops = $19::jsonb,
-      circuit_type = $20, circuit_speed = $21, updated_at = now()
+      circuit_type = $20, circuit_speed = $21, services = $22::jsonb, updated_at = now()
      where id = $1 returning id`,
     [
       id,
@@ -428,6 +435,7 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       JSON.stringify(input.path_hops ?? []),
       input.circuit_type?.trim() || null,
       input.circuit_speed?.trim() || null,
+      JSON.stringify(normalizeServices(input.services)),
     ],
   );
   if (!rows[0]) return null;
@@ -435,7 +443,7 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
   if (updated) {
     await syncPortFibersFromFiber(updated);
     const pathId = await ensureFiberPath(updated.id, input.circuit_id);
-    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
+    await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null, services: input.services ?? [] });
     return (await getFiber(id)) ?? updated;
   }
   return updated;
@@ -1307,6 +1315,8 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(circuitTypeSpeed);
   const circuitAttachments = await readFile("migrations/017_circuit_attachments.sql", "utf8");
   await execSql(circuitAttachments);
+  const circuitServices = await readFile("migrations/018_circuit_services.sql", "utf8");
+  await execSql(circuitServices);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(
@@ -1419,17 +1429,18 @@ export async function setPathLabel(pathId: number, label: string): Promise<void>
 
 export async function setPathDetails(
   pathId: number,
-  details: { circuit_type?: string | null; circuit_speed?: string | null },
+  details: { circuit_type?: string | null; circuit_speed?: string | null; services?: string[] },
 ): Promise<void> {
   const circuitType = details.circuit_type?.trim() || null;
   const circuitSpeed = details.circuit_speed?.trim() || null;
+  const services = JSON.stringify(normalizeServices(details.services));
   await sql(
-    "update circuit_paths set circuit_type = $2, circuit_speed = $3, updated_at = now() where id = $1",
-    [pathId, circuitType, circuitSpeed],
+    "update circuit_paths set circuit_type = $2, circuit_speed = $3, services = $4::jsonb, updated_at = now() where id = $1",
+    [pathId, circuitType, circuitSpeed, services],
   );
   await sql(
-    "update fiber_records set circuit_type = $2, circuit_speed = $3, updated_at = now() where path_id = $1",
-    [pathId, circuitType, circuitSpeed],
+    "update fiber_records set circuit_type = $2, circuit_speed = $3, services = $4::jsonb, updated_at = now() where path_id = $1",
+    [pathId, circuitType, circuitSpeed, services],
   );
 }
 
