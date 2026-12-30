@@ -588,6 +588,12 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .circuit-hop-fiber { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
 .circuit-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .circuit-meta span { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; color: var(--text); }
+.circuit-attachments { margin-top: 14px; }
+.attachment-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.attachment-list li { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.attachment-badge { display: inline-block; margin-right: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 12px; }
+.circuit-attachments .btn, .attachment-list .btn { min-height: 44px; }
+.circuit-print h2 { margin: 16px 0 6px; font-size: 16px; }
 .record-cards { display: none; }
 .record-card { display: grid; gap: 4px; text-align: left; width: 100%; }
 .record-card.selected { outline: 2px solid var(--cyan); }

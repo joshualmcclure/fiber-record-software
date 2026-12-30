@@ -19,6 +19,7 @@ import {
   type FiberInput,
 } from "@/lib/queries";
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
+import { renameCircuitAttachments } from "@/lib/circuitAttachmentStore";
 import type { PatchPanel } from "@/lib/types";
 
 export type CircuitPort = {
@@ -204,6 +205,9 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
   if (pathId) {
     await setPathLabel(pathId, label);
     await setPathDetails(pathId, { circuit_type: input.circuit_type ?? null, circuit_speed: input.circuit_speed ?? null });
+  }
+  if (input.replace_label && input.replace_label.trim() && input.replace_label.trim() !== label) {
+    await renameCircuitAttachments(input.replace_label, label);
   }
   return { label, fibers: fiberCount, jumpers: jumperCount };
   } catch (error) {

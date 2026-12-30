@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { PortFiberAssign } from "@/components/FiberColor";
+import { CircuitAttachments } from "@/components/CircuitAttachments";
+import type { CircuitAttachment } from "@/lib/circuitAttachments";
 import { api } from "@/lib/client";
 import { formatCoord, parseCoordinatePair, parseLatLngFields } from "@/lib/coords";
 import {
@@ -1343,6 +1345,8 @@ export function FiberForm({
   onSave,
   onDelete,
   onAssignPortFibers,
+  onDeleteAttachment,
+  onAttachmentsChanged,
 }: {
   initial?: FiberView | null;
   locations: Location[];
@@ -1358,6 +1362,8 @@ export function FiberForm({
   onSave: (value: Record<string, unknown>) => Promise<void>;
   onDelete?: () => void;
   onAssignPortFibers?: (panel: PatchPanel) => void;
+  onDeleteAttachment?: (attachment: CircuitAttachment) => void;
+  onAttachmentsChanged?: () => void;
 }) {
   const seed = initial ?? preset ?? {};
   const [form, setForm] = useState(() => withTiedFarEnd({
@@ -1701,6 +1707,18 @@ export function FiberForm({
             </p>
           )}
           <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
+          <div style={{ gridColumn: "1 / -1" }}>
+            {initial?.id && onDeleteAttachment ? (
+              <CircuitAttachments
+                label={initial.path_label || initial.circuit_id || ""}
+                fiberId={initial.id}
+                onDelete={onDeleteAttachment}
+                onChanged={onAttachmentsChanged}
+              />
+            ) : (
+              <p className="muted">Save the circuit first, then attach OTDR files and paperwork from the circuit detail or by editing it.</p>
+            )}
+          </div>
         </div>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">

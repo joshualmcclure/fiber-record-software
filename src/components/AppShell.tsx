@@ -238,6 +238,7 @@ export function AppShell() {
   const panelTies = useMemo(() => data?.panelTies ?? [], [data]);
   const panelPortFibers = useMemo(() => data?.panelPortFibers ?? [], [data]);
   const portJumpers = useMemo(() => data?.portJumpers ?? [], [data]);
+  const attachmentCounts = data?.attachmentCounts ?? {};
   const [jumperForm, setJumperForm] = useState<{
     a_panel_id: number;
     a_port: number;
@@ -519,6 +520,29 @@ export function AppShell() {
     if (!sheath) return [];
     if (mode === "edit" && sheath.id === selectedSheathId) return editRoute;
     return sheath.route;
+  }
+
+  function attachmentCount(group: FiberRecordGroup): number {
+    const label = group.label === "Untitled" ? "" : group.label;
+    if (label) {
+      const match = Object.entries(attachmentCounts).find(([key]) => key.toLowerCase() === label.toLowerCase());
+      return match?.[1] ?? 0;
+    }
+    return attachmentCounts[`id:${group.aFiber.id}`] ?? 0;
+  }
+
+  function deleteAttachment(attachment: { id: number; file_name: string }) {
+    askDelete(
+      "Delete this attachment?",
+      `${attachment.file_name} will be removed from this circuit.`,
+      "Delete attachment",
+      async () => {
+        await api(`/api/circuit-attachments/${attachment.id}`, { method: "DELETE" });
+        await reload();
+        setNoticeKind("ok");
+        setNotice("Deleted the attachment.");
+      },
+    );
   }
 
   function deleteRecordGroup(group: FiberRecordGroup) {
@@ -985,6 +1009,8 @@ export function AppShell() {
                   onEdit={() => setFiberForm(selectedGroup.aFiber)}
                   onMap={() => selectFiber(selectedGroup.aFiber)}
                   onDelete={() => deleteRecordGroup(selectedGroup)}
+                  onDeleteAttachment={deleteAttachment}
+                  onAttachmentsChanged={() => { void reload(); }}
                 />
               )}
               {selectedSheath && (
@@ -1275,6 +1301,8 @@ export function AppShell() {
               onEdit={() => setFiberForm(selectedGroup.aFiber)}
               onMap={() => selectFiber(selectedGroup.aFiber)}
               onDelete={() => deleteRecordGroup(selectedGroup)}
+              onDeleteAttachment={deleteAttachment}
+              onAttachmentsChanged={() => { void reload(); }}
             />
           )}
           <div className="filter-grid">
@@ -1328,6 +1356,7 @@ export function AppShell() {
                   </div>
                 )}
                 <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
+                {attachmentCount(group) > 0 && <div className="muted">{attachmentCount(group)} {attachmentCount(group) === 1 ? "file" : "files"}</div>}
               </button>
             ))}
           </div>
@@ -1359,7 +1388,10 @@ export function AppShell() {
                     <td>
                       <div>{group.zLocationName}</div>
                     </td>
-                    <td>{group.patchCount}</td>
+                    <td>
+                      {group.patchCount}
+                      {attachmentCount(group) > 0 && <div className="muted">{attachmentCount(group)} {attachmentCount(group) === 1 ? "file" : "files"}</div>}
+                    </td>
                     <td>
                       <div className="row-actions" style={{ marginTop: 0 }}>
                         <button className="btn" onClick={(event) => { event.stopPropagation(); setSelectedFiberId(group.aFiber.id); }}>Open</button>
@@ -2073,6 +2105,8 @@ export function AppShell() {
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
           onAssignPortFibers={(panel) => setPanelFiberBatch(panel)}
+          onDeleteAttachment={deleteAttachment}
+          onAttachmentsChanged={() => { void reload(); }}
           onDelete={() => {
             const fiber = fiberForm;
             if (!("id" in fiber) || !fiber.id) return;

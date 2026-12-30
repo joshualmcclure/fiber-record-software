@@ -4,6 +4,8 @@ import { CircuitExportActions } from "@/components/CircuitExportActions";
 import { FiberColor } from "@/components/FiberColor";
 import { buildCircuitExport } from "@/lib/circuitExport";
 import type { FiberRecordGroup } from "@/lib/fiberGroups";
+import { CircuitAttachments } from "@/components/CircuitAttachments";
+import type { CircuitAttachment } from "@/lib/circuitAttachments";
 import type { FiberView, Location, PanelPortFiber, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
 
 export function CircuitRecordDetail({
@@ -18,6 +20,8 @@ export function CircuitRecordDetail({
   onEdit,
   onDelete,
   onMap,
+  onDeleteAttachment,
+  onAttachmentsChanged,
 }: {
   group: FiberRecordGroup;
   locations: Location[];
@@ -30,6 +34,8 @@ export function CircuitRecordDetail({
   onEdit: () => void;
   onDelete: () => void;
   onMap: () => void;
+  onDeleteAttachment: (attachment: CircuitAttachment) => void;
+  onAttachmentsChanged?: () => void;
 }) {
   const report = buildCircuitExport(
     { locations, panels, fibers, ties, jumpers, sheaths, maps },
@@ -107,6 +113,12 @@ export function CircuitRecordDetail({
           );
         })}
       </ol>
+      <CircuitAttachments
+        label={group.label === "Untitled" ? "" : group.label}
+        fiberId={group.aFiber.id}
+        onChanged={onAttachmentsChanged}
+        onDelete={onDeleteAttachment}
+      />
     </div>
   );
 }

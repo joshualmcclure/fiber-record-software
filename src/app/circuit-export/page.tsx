@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { buildCircuitExport, type CircuitExport } from "@/lib/circuitExport";
+import type { CircuitAttachment } from "@/lib/circuitAttachments";
 import type { Bootstrap } from "@/lib/types";
 
 export default function CircuitExportPage() {
   const [report, setReport] = useState<CircuitExport | null>(null);
+  const [attachments, setAttachments] = useState<CircuitAttachment[]>([]);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,7 +33,14 @@ export default function CircuitExportPage() {
           },
         );
         if (!next) setError("No circuit matched that path label or fiber record.");
-        else setReport(next);
+        else {
+          setReport(next);
+          const label = next.label || params.get("label") || "";
+          const fiber = params.get("fiber") || "";
+          api<CircuitAttachment[]>(`/api/circuit-attachments?label=${encodeURIComponent(label)}&fiber=${fiber}`)
+            .then(setAttachments)
+            .catch(() => setAttachments([]));
+        }
       })
       .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not load the circuit"));
   }, []);
@@ -60,6 +69,19 @@ export default function CircuitExportPage() {
       {report.circuit_speed && <p>Speed: {report.circuit_speed}</p>}
       <p>Total length: {report.total_feet ? `${report.total_feet} ft` : "—"}</p>
       <p>Exported: {report.exported_at}</p>
+      <h2>OTDR & Paperwork</h2>
+      {attachments.length === 0 ? <p>No OTDR files or paperwork on file.</p> : (
+        <ul>
+          {attachments.map((item) => (
+            <li key={item.id}>
+              {item.category === "otdr" ? "OTDR" : "Paperwork"} · {item.file_name}
+              {item.notes ? ` · ${item.notes}` : ""}
+              {" · "}
+              {new Date(item.created_at).toLocaleString("en-US", { timeZone: "America/New_York" })} ET
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="circuit-print-cards">
         {report.rows.map((row) => (
           <article key={`card-${row.hop}`} className="circuit-print-card">

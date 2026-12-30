@@ -12,6 +12,7 @@ import {
   listSplitters,
   samplePresent,
 } from "@/lib/queries";
+import { listAttachmentCounts } from "@/lib/circuitAttachmentStore";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const denied = await guard(request);
   if (denied) return denied;
   await fillTiedFarEnds();
-  const [locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, sample] = await Promise.all([
+  const [locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, attachmentCounts, sample] = await Promise.all([
     listLocations(),
     listPoles(),
     listSheaths(),
@@ -29,7 +30,8 @@ export async function GET(request: Request) {
     listPanelPortFibers(),
     listPortJumpers(),
     listSplitters(),
+    listAttachmentCounts(),
     samplePresent(),
   ]);
-  return json({ locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, samplePresent: sample });
+  return json({ locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, attachmentCounts, samplePresent: sample });
 }

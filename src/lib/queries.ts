@@ -5,6 +5,7 @@ import { fiberOnPort, padPort, sheathConnectsLocations, tiedEndForPort } from ".
 import { normalizeFiberCounts } from "./fiberCounts";
 import { normalizePortLabels } from "./splitterPorts";
 import { normalizeSiteType } from "./types";
+import { deleteCircuitAttachments, renameCircuitAttachments } from "./circuitAttachmentStore";
 
 function parseRoute(value: unknown): LatLng[] {
   if (Array.isArray(value)) {
@@ -477,6 +478,7 @@ async function syncPortFibersFromFiber(fiber: FiberView): Promise<void> {
 
 export async function deleteFiber(id: number): Promise<boolean> {
   const rows = await sql<{ id: number }>("delete from fiber_records where id = $1 returning id", [id]);
+  if (rows[0]) await deleteCircuitAttachments(`id:${id}`);
   return Boolean(rows[0]);
 }
 
@@ -496,6 +498,7 @@ export async function deleteCircuitByLabel(label: string): Promise<{ fibers: num
     if (jumper.path_label.trim().toLowerCase() !== needle.toLowerCase()) continue;
     if (await deletePortJumper(jumper.id)) jumperCount += 1;
   }
+  if (fiberCount > 0 || jumperCount > 0) await deleteCircuitAttachments(needle);
   return { fibers: fiberCount, jumpers: jumperCount };
 }
 
@@ -1302,6 +1305,8 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(portJumpers);
   const circuitTypeSpeed = await readFile("migrations/016_circuit_type_speed.sql", "utf8");
   await execSql(circuitTypeSpeed);
+  const circuitAttachments = await readFile("migrations/017_circuit_attachments.sql", "utf8");
+  await execSql(circuitAttachments);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(
@@ -1399,8 +1404,17 @@ export async function ensureFiberPath(fiberId: number, label: string): Promise<n
 }
 
 export async function setPathLabel(pathId: number, label: string): Promise<void> {
+  const current = await sql<{ label: string }>("select label from circuit_paths where id = $1", [pathId]);
+  const previous = current[0]?.label?.trim() ?? "";
+  const fiberIds = previous
+    ? []
+    : (await sql<{ id: number }>("select id from fiber_records where path_id = $1", [pathId])).map((row) => Number(row.id));
   await sql("update circuit_paths set label = $2, updated_at = now() where id = $1", [pathId, label]);
   await sql("update fiber_records set circuit_id = $2, updated_at = now() where path_id = $1", [pathId, label]);
+  if (previous && previous !== label.trim()) await renameCircuitAttachments(previous, label);
+  if (!previous && label.trim()) {
+    for (const fiberId of fiberIds) await renameCircuitAttachments(`id:${fiberId}`, label);
+  }
 }
 
 export async function setPathDetails(

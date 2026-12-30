@@ -7,7 +7,7 @@
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-fiber-groups.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-tied-far-end.mjs"
+    "test": "node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-fiber-groups.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-tied-far-end.mjs && node --import ./scripts/register-ts.mjs --experimental-strip-types scripts/test-circuit-attachments.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

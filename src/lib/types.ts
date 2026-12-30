@@ -284,6 +284,7 @@ export type Bootstrap = {
   panelPortFibers: PanelPortFiber[];
   portJumpers: PortJumper[];
   splitters: Splitter[];
+  attachmentCounts: Record<string, number>;
   samplePresent: boolean;
 };
 
