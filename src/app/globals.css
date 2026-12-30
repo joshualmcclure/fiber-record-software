@@ -280,6 +280,9 @@ input, select, textarea {
   padding: 8px 10px;
 }
 
+.patch-confirm { z-index: 2200; }
+.field select { min-height: 44px; }
+
 textarea { min-height: 72px; resize: vertical; }
 
 .table-wrap {

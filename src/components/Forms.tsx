@@ -31,6 +31,9 @@ import {
   type Splitter,
 } from "@/lib/types";
 import { tiedEndForPort } from "@/lib/panelTies";
+import { PatchPicker, patchAfterLocation } from "@/components/PatchPicker";
+import { findPanel } from "@/lib/portOccupancy";
+import type { PortJumper } from "@/lib/types";
 import { formatFiberCounts, totalFiberCount } from "@/lib/fiberCounts";
 import { normalizePortLabels, splitterOutputCount } from "@/lib/splitterPorts";
 
@@ -831,6 +834,9 @@ export function SplitterForm({
   initial,
   locations,
   sheaths,
+  panels,
+  fibers,
+  jumpers,
   onCancel,
   onSave,
   onDelete,
@@ -838,6 +844,9 @@ export function SplitterForm({
   initial?: Partial<Splitter> | null;
   locations: Location[];
   sheaths: Sheath[];
+  panels: PatchPanel[];
+  fibers: FiberView[];
+  jumpers: PortJumper[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
   onDelete?: () => void;
@@ -934,7 +943,14 @@ export function SplitterForm({
             />
           </div>
           <label className="field">Host location
-            <select value={form.host_location_id} onChange={(e) => setForm({ ...form, host_location_id: e.target.value })} required>
+            <select
+              value={form.host_location_id}
+              onChange={(e) => {
+                const next = patchAfterLocation(panels, e.target.value);
+                setForm({ ...form, host_location_id: e.target.value, rack: next.rack, panel: next.panel, slot: next.port });
+              }}
+              required
+            >
               <option value="">Cabinet, splice case, or site</option>
               {locations.map((location) => (
                 <option key={location.id} value={location.id}>
@@ -943,9 +959,17 @@ export function SplitterForm({
               ))}
             </select>
           </label>
-          <label className="field">Rack<input value={form.rack} onChange={(e) => setForm({ ...form, rack: e.target.value })} /></label>
-          <label className="field">Feeder Panel number<input value={form.panel} onChange={(e) => setForm({ ...form, panel: e.target.value })} placeholder="Feeder panel number" /></label>
-          <label className="field">Patch panel position<input value={form.slot} onChange={(e) => setForm({ ...form, slot: e.target.value })} placeholder="Patch panel position" /></label>
+          <PatchPicker
+            locationId={form.host_location_id ? Number(form.host_location_id) : null}
+            panels={panels}
+            fibers={fibers}
+            jumpers={jumpers}
+            value={{ rack: form.rack, panel: form.panel, port: form.slot }}
+            onChange={(next) => setForm({ ...form, rack: next.rack, panel: next.panel, slot: next.port })}
+            rackLabel="Rack"
+            panelLabel="Feeder panel"
+            portLabel="Patch panel position"
+          />
           <label className="field">Feeder sheath
             <select value={form.feeder_sheath_id} onChange={(e) => setForm({ ...form, feeder_sheath_id: e.target.value })}>
               <option value="">None</option>
@@ -1073,6 +1097,8 @@ export function FiberForm({
   panels,
   panelTies,
   panelPortFibers,
+  fibers,
+  jumpers,
   preset,
   onCancel,
   onSave,
@@ -1084,6 +1110,8 @@ export function FiberForm({
   panels: PatchPanel[];
   panelTies: PanelTie[];
   panelPortFibers: PanelPortFiber[];
+  fibers: FiberView[];
+  jumpers: PortJumper[];
   preset?: Partial<FiberView> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
@@ -1207,23 +1235,55 @@ export function FiberForm({
             </p>
           )}
           <label className="field">Origin location
-            <select value={form.origin_location_id} onChange={(e) => updateOrigin({ origin_location_id: e.target.value })} required>
+            <select
+              value={form.origin_location_id}
+              onChange={(e) => {
+                const next = patchAfterLocation(panels, e.target.value);
+                updateOrigin({ origin_location_id: e.target.value, origin_rack: next.rack, origin_panel: next.panel, origin_patch: next.port });
+              }}
+              required
+            >
               <option value="">Select location</option>
               {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
-          <label className="field">Origin rack<input value={form.origin_rack} onChange={(e) => updateOrigin({ origin_rack: e.target.value })} required /></label>
-          <label className="field">Origin panel<input value={form.origin_panel} onChange={(e) => updateOrigin({ origin_panel: e.target.value })} required /></label>
-          <label className="field">Origin patch position<input value={form.origin_patch} onChange={(e) => updateOrigin({ origin_patch: e.target.value })} required /></label>
+          <PatchPicker
+            locationId={form.origin_location_id ? Number(form.origin_location_id) : null}
+            panels={panels}
+            fibers={fibers}
+            jumpers={jumpers}
+            ignoreFiberId={initial?.id}
+            required
+            value={{ rack: form.origin_rack, panel: form.origin_panel, port: form.origin_patch }}
+            onChange={(next) => updateOrigin({ origin_rack: next.rack, origin_panel: next.panel, origin_patch: next.port })}
+            rackLabel="Origin rack"
+            panelLabel="Origin panel"
+            portLabel="Origin patch position"
+          />
           <label className="field">Termination location
-            <select value={form.term_location_id} onChange={(e) => setForm({ ...form, term_location_id: e.target.value })}>
+            <select
+              value={form.term_location_id}
+              onChange={(e) => {
+                const next = patchAfterLocation(panels, e.target.value);
+                setForm({ ...form, term_location_id: e.target.value, term_rack: next.rack, term_panel: next.panel, term_patch: next.port });
+              }}
+            >
               <option value="">Dark / unterminated</option>
               {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
-          <label className="field">Term rack<input value={form.term_rack} onChange={(e) => setForm({ ...form, term_rack: e.target.value })} /></label>
-          <label className="field">Term panel<input value={form.term_panel} onChange={(e) => setForm({ ...form, term_panel: e.target.value })} /></label>
-          <label className="field">Term patch position<input value={form.term_patch} onChange={(e) => setForm({ ...form, term_patch: e.target.value })} /></label>
+          <PatchPicker
+            locationId={form.term_location_id ? Number(form.term_location_id) : null}
+            panels={panels}
+            fibers={fibers}
+            jumpers={jumpers}
+            ignoreFiberId={initial?.id}
+            value={{ rack: form.term_rack, panel: form.term_panel, port: form.term_patch }}
+            onChange={(next) => setForm({ ...form, term_rack: next.rack, term_panel: next.panel, term_patch: next.port })}
+            rackLabel="Term rack"
+            panelLabel="Term panel"
+            portLabel="Term patch position"
+          />
           <label className="field">Term sheath fiber number<input value={form.term_sheath_fiber_number} onChange={(e) => setForm({ ...form, term_sheath_fiber_number: e.target.value })} /></label>
           <div className="field" style={{ gridColumn: "1 / -1" }}>
             Same-building patches on this circuit
@@ -1233,18 +1293,31 @@ export function FiberForm({
                 <label className="field">Patch location
                   <select
                     value={hop.location_id}
-                    onChange={(e) => setForm({
-                      ...form,
-                      path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, location_id: e.target.value } : item),
-                    })}
+                    onChange={(e) => {
+                      const next = patchAfterLocation(panels, e.target.value);
+                      setForm({
+                        ...form,
+                        path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, location_id: e.target.value, rack: next.rack, panel: next.panel, patch: next.port } : item),
+                      });
+                    }}
                   >
                     <option value="">Select location</option>
                     {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
                   </select>
                 </label>
-                <label className="field">Rack<input value={hop.rack} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, rack: e.target.value } : item) })} /></label>
-                <label className="field">Panel<input value={hop.panel} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, panel: e.target.value } : item) })} /></label>
-                <label className="field">Patch position<input value={hop.patch} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, patch: e.target.value } : item) })} /></label>
+                <PatchPicker
+                  locationId={hop.location_id ? Number(hop.location_id) : null}
+                  panels={panels}
+                  fibers={fibers}
+                  jumpers={jumpers}
+                  ignoreFiberId={initial?.id}
+                  value={{ rack: hop.rack, panel: hop.panel, port: hop.patch }}
+                  onChange={(next) => setForm({
+                    ...form,
+                    path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, rack: next.rack, panel: next.panel, patch: next.port } : item),
+                  })}
+                  portLabel="Patch position"
+                />
                 <button className="btn" type="button" onClick={() => setForm({ ...form, path_hops: form.path_hops.filter((_, itemIndex) => itemIndex !== index) })}>Remove patch</button>
               </div>
             ))}
@@ -1298,6 +1371,8 @@ export function PanelTieForm({
   locations,
   panels,
   sheaths,
+  fibers,
+  jumpers,
   preset,
   onCancel,
   onSave,
@@ -1307,6 +1382,8 @@ export function PanelTieForm({
   locations: Location[];
   panels: PatchPanel[];
   sheaths: Sheath[];
+  fibers: FiberView[];
+  jumpers: PortJumper[];
   preset?: Partial<PanelTie> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
@@ -1314,12 +1391,20 @@ export function PanelTieForm({
 }) {
   const seed = initial ?? preset ?? {};
   const seedDirection = seed.direction ?? "";
+  const seedPanelA = panels.find((panel) => panel.id === seed.a_panel_id);
+  const seedPanelB = panels.find((panel) => panel.id === seed.b_panel_id);
   const [form, setForm] = useState({
     sheath_id: seed.sheath_id?.toString() ?? "",
+    a_location_id: seedPanelA ? String(seedPanelA.location_id) : "",
+    b_location_id: seedPanelB ? String(seedPanelB.location_id) : "",
+    a_rack: seedPanelA?.rack ?? "",
+    b_rack: seedPanelB?.rack ?? "",
+    a_panel_name: seedPanelA?.panel ?? "",
+    b_panel_name: seedPanelB?.panel ?? "",
     a_panel_id: seed.a_panel_id?.toString() ?? "",
     b_panel_id: seed.b_panel_id?.toString() ?? "",
-    a_start_port: String(seed.a_start_port ?? 1),
-    b_start_port: String(seed.b_start_port ?? 1),
+    a_start_port: seed.a_start_port ? String(seed.a_start_port).padStart(2, "0") : "",
+    b_start_port: seed.b_start_port ? String(seed.b_start_port).padStart(2, "0") : "",
     sheath_start_fiber: String(seed.sheath_start_fiber ?? 1),
     port_count: String(seed.port_count ?? 24),
     fiber_counts: (seed.fiber_counts?.length ? seed.fiber_counts : [seed.fiber_count ?? 24]).map(String),
@@ -1432,6 +1517,12 @@ export function PanelTieForm({
                   fiber_counts: nextSheath
                     ? (nextSheath.fiber_counts?.length ? nextSheath.fiber_counts : [nextSheath.fiber_count]).map(String)
                     : form.fiber_counts,
+                  a_location_id: nextA ? String(nextA.location_id) : form.a_location_id,
+                  b_location_id: nextB ? String(nextB.location_id) : form.b_location_id,
+                  a_rack: nextA?.rack ?? form.a_rack,
+                  b_rack: nextB?.rack ?? form.b_rack,
+                  a_panel_name: nextA?.panel ?? form.a_panel_name,
+                  b_panel_name: nextB?.panel ?? form.b_panel_name,
                   a_panel_id: nextA ? String(nextA.id) : form.a_panel_id,
                   b_panel_id: nextB ? String(nextB.id) : form.b_panel_id,
                 }));
@@ -1444,46 +1535,92 @@ export function PanelTieForm({
             </select>
             <span className="muted">Optional. Leave this empty to tie the panels with fiber count and direction only.</span>
           </label>
-          <label className="field">Near-end panel
+          <label className="field">Near-end location
             <select
-              value={form.a_panel_id}
-              onChange={(e) => setForm(applyDefaults({ ...form, a_panel_id: e.target.value }))}
+              value={form.a_location_id}
+              onChange={(e) => {
+                const next = patchAfterLocation(panels, e.target.value);
+                setForm(applyDefaults({
+                  ...form,
+                  a_location_id: e.target.value,
+                  a_rack: next.rack,
+                  a_panel_name: next.panel,
+                  a_start_port: next.port,
+                  a_panel_id: "",
+                }));
+              }}
               required
             >
-              <option value="">Select panel</option>
-              {panelsAt(sheath?.from_location_id ?? null).map((panel) => (
-                <option key={panel.id} value={panel.id}>
-                  {panel.location_name} · {panel.rack}/{panel.panel} · {panel.port_count} ports
-                </option>
-              ))}
+              <option value="">Select location</option>
+              {locations
+                .filter((location) => !sheath?.from_location_id || location.id === sheath.from_location_id)
+                .map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
-          <label className="field">Far-end panel
+          <PatchPicker
+            locationId={form.a_location_id ? Number(form.a_location_id) : null}
+            panels={panels}
+            fibers={fibers}
+            jumpers={jumpers}
+            required
+            value={{ rack: form.a_rack, panel: form.a_panel_name, port: form.a_start_port }}
+            onChange={(next) => {
+              const panel = form.a_location_id ? findPanel(panels, Number(form.a_location_id), next.rack, next.panel) : null;
+              setForm(applyDefaults({
+                ...form,
+                a_rack: next.rack,
+                a_panel_name: next.panel,
+                a_start_port: next.port,
+                a_panel_id: panel ? String(panel.id) : "",
+              }));
+            }}
+            rackLabel="Near-end rack"
+            panelLabel="Near-end panel"
+            portLabel="Near-end start port"
+          />
+          <label className="field">Far-end location
             <select
-              value={form.b_panel_id}
-              onChange={(e) => setForm(applyDefaults({ ...form, b_panel_id: e.target.value }))}
+              value={form.b_location_id}
+              onChange={(e) => {
+                const next = patchAfterLocation(panels, e.target.value);
+                setForm(applyDefaults({
+                  ...form,
+                  b_location_id: e.target.value,
+                  b_rack: next.rack,
+                  b_panel_name: next.panel,
+                  b_start_port: next.port,
+                  b_panel_id: "",
+                }));
+              }}
               required
             >
-              <option value="">Select panel</option>
-              {panels
-                .filter((panel) => panel.id !== panelA?.id && (
-                  sheath
-                    ? sheath.to_location_id == null || panel.location_id === sheath.to_location_id || panel.location_id !== panelA?.location_id
-                    : panel.location_id !== panelA?.location_id
-                ))
-                .map((panel) => (
-                  <option key={panel.id} value={panel.id}>
-                    {panel.location_name} · {panel.rack}/{panel.panel} · {panel.port_count} ports
-                  </option>
-                ))}
+              <option value="">Select location</option>
+              {locations
+                .filter((location) => location.id !== Number(form.a_location_id) && (!sheath?.to_location_id || location.id === sheath.to_location_id))
+                .map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
             </select>
           </label>
-          <label className="field">Near-end start port
-            <input value={form.a_start_port} onChange={(e) => setForm(applyDefaults({ ...form, a_start_port: e.target.value }))} required />
-          </label>
-          <label className="field">Far-end start port
-            <input value={form.b_start_port} onChange={(e) => setForm(applyDefaults({ ...form, b_start_port: e.target.value }))} required />
-          </label>
+          <PatchPicker
+            locationId={form.b_location_id ? Number(form.b_location_id) : null}
+            panels={panels}
+            fibers={fibers}
+            jumpers={jumpers}
+            required
+            value={{ rack: form.b_rack, panel: form.b_panel_name, port: form.b_start_port }}
+            onChange={(next) => {
+              const panel = form.b_location_id ? findPanel(panels, Number(form.b_location_id), next.rack, next.panel) : null;
+              setForm(applyDefaults({
+                ...form,
+                b_rack: next.rack,
+                b_panel_name: next.panel,
+                b_start_port: next.port,
+                b_panel_id: panel ? String(panel.id) : "",
+              }));
+            }}
+            rackLabel="Far-end rack"
+            panelLabel="Far-end panel"
+            portLabel="Far-end start port"
+          />
           <label className="field">Sheath start fiber
             <input value={form.sheath_start_fiber} onChange={(e) => setForm(applyDefaults({ ...form, sheath_start_fiber: e.target.value }))} required />
           </label>
@@ -1602,10 +1739,18 @@ export function PanelFiberBatchForm({
         </p>
         <div className="form-grid">
           <label className="field">Start position
-            <input value={startPos} onChange={(e) => setStartPos(e.target.value)} inputMode="numeric" />
+            <select value={startPos} onChange={(e) => setStartPos(e.target.value)}>
+              {Array.from({ length: panel.port_count }, (_, index) => index + 1).map((port) => (
+                <option key={port} value={String(port)}>Port {String(port).padStart(2, "0")}</option>
+              ))}
+            </select>
           </label>
           <label className="field">End position
-            <input value={endPos} onChange={(e) => setEndPos(e.target.value)} inputMode="numeric" />
+            <select value={endPos} onChange={(e) => setEndPos(e.target.value)}>
+              {Array.from({ length: panel.port_count }, (_, index) => index + 1).map((port) => (
+                <option key={port} value={String(port)}>Port {String(port).padStart(2, "0")}</option>
+              ))}
+            </select>
           </label>
           <label className="field">Starting sheath fiber #
             <input value={startFiber} onChange={(e) => setStartFiber(e.target.value)} inputMode="numeric" />

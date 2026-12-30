@@ -12,6 +12,8 @@ import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLo
 import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
 import { jumperForPort } from "@/lib/pathTrace";
 import { PortPathCard } from "@/components/PortPathCard";
+import { PatchPicker } from "@/components/PatchPicker";
+import { findPanel } from "@/lib/portOccupancy";
 import { formatFiberCounts } from "@/lib/fiberCounts";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
@@ -292,12 +294,17 @@ export function AppShell() {
   const [jumperForm, setJumperForm] = useState<{
     a_panel_id: number;
     a_port: number;
+    a_rack?: string;
+    a_panel?: string;
     b_panel_id: string;
+    b_rack?: string;
+    b_panel?: string;
     b_port: string;
     connector_type: string;
     length_feet: string;
     notes: string;
     id?: number;
+    replace?: boolean;
   } | null>(null);
   const [labelChoice, setLabelChoice] = useState<{ labels: string[]; save: (label: string) => Promise<void> } | null>(null);
   const [highlightSheathIds, setHighlightSheathIds] = useState<number[]>([]);
@@ -2004,6 +2011,9 @@ export function AppShell() {
           initial={splitterForm}
           locations={locations}
           sheaths={sheaths}
+          panels={patchPanels}
+          fibers={fibers}
+          jumpers={portJumpers}
           onCancel={() => setSplitterForm(null)}
           onSave={saveSplitter}
           onDelete={() => {
@@ -2033,6 +2043,8 @@ export function AppShell() {
           panels={patchPanels}
           panelTies={panelTies}
           panelPortFibers={panelPortFibers}
+          fibers={fibers}
+          jumpers={portJumpers}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
           onDelete={() => {
@@ -2075,6 +2087,8 @@ export function AppShell() {
           locations={locations}
           panels={patchPanels}
           sheaths={sheaths}
+          fibers={fibers}
+          jumpers={portJumpers}
           onCancel={() => setPanelTieForm(null)}
           onSave={savePanelTie}
           onDelete={() => {
@@ -2183,7 +2197,7 @@ export function AppShell() {
               const save = async (keepLabel?: string, replace = false) => {
                 const result = await api<{ conflict?: boolean; labels?: string[] }>(
                   jumperForm.id ? `/api/port-jumpers/${jumperForm.id}` : "/api/port-jumpers",
-                  { method: jumperForm.id ? "PATCH" : "POST", body: JSON.stringify({ ...payload, keep_label: keepLabel, replace }) },
+                  { method: jumperForm.id ? "PATCH" : "POST", body: JSON.stringify({ ...payload, keep_label: keepLabel, replace: replace || jumperForm.replace === true }) },
                 );
                 if (result.conflict && result.labels) {
                   setLabelChoice({
@@ -2221,23 +2235,70 @@ export function AppShell() {
             <h2>{jumperForm.id ? "Edit jumper" : "Tie to another port here"}</h2>
             <p className="muted">Pick a second port at this same location, on this panel or another panel.</p>
             <div className="form-grid">
-              <label className="field">Port on this panel
-                <input
-                  value={String(jumperForm.a_port)}
-                  onChange={(event) => setJumperForm({ ...jumperForm, a_port: Number(event.target.value) })}
-                />
-              </label>
-              <label className="field">Other panel
-                <select value={jumperForm.b_panel_id} onChange={(event) => setJumperForm({ ...jumperForm, b_panel_id: event.target.value })} required>
-                  <option value="">Select panel</option>
-                  {patchPanels
-                    .filter((panel) => panel.location_id === patchPanels.find((item) => item.id === jumperForm.a_panel_id)?.location_id)
-                    .map((panel) => <option key={panel.id} value={panel.id}>{panel.rack} / {panel.panel}</option>)}
-                </select>
-              </label>
-              <label className="field">Other port
-                <input value={jumperForm.b_port} onChange={(event) => setJumperForm({ ...jumperForm, b_port: event.target.value })} required />
-              </label>
+              {(() => {
+                const near = patchPanels.find((panel) => panel.id === jumperForm.a_panel_id);
+                const far = patchPanels.find((panel) => String(panel.id) === jumperForm.b_panel_id);
+                const locationId = near?.location_id ?? null;
+                return (
+                  <>
+                    <PatchPicker
+                      locationId={locationId}
+                      panels={patchPanels}
+                      fibers={fibers}
+                      jumpers={portJumpers}
+                      ignoreJumperId={jumperForm.id}
+                      blockWhen="jumper"
+                      required
+                      value={{ rack: jumperForm.a_rack ?? near?.rack ?? "", panel: jumperForm.a_panel ?? near?.panel ?? "", port: jumperForm.a_port ? String(jumperForm.a_port) : "" }}
+                      onChange={(next) => {
+                        const panel = locationId ? findPanel(patchPanels, locationId, next.rack, next.panel) : null;
+                        setJumperForm({
+                          ...jumperForm,
+                          a_rack: next.rack,
+                          a_panel: next.panel,
+                          a_panel_id: panel?.id ?? jumperForm.a_panel_id,
+                          a_port: Number(next.port) || 0,
+                          replace: jumperForm.replace,
+                        });
+                      }}
+                      rackLabel="This rack"
+                      panelLabel="This panel"
+                      portLabel="Port on this panel"
+                    />
+                    <PatchPicker
+                      locationId={locationId}
+                      panels={patchPanels}
+                      fibers={fibers}
+                      jumpers={portJumpers}
+                      ignoreJumperId={jumperForm.id}
+                      blockWhen="jumper"
+                      required
+                      value={{ rack: jumperForm.b_rack ?? far?.rack ?? "", panel: jumperForm.b_panel ?? far?.panel ?? "", port: jumperForm.b_port }}
+                      onChange={(next) => {
+                        const panel = locationId ? findPanel(patchPanels, locationId, next.rack, next.panel) : null;
+                        const portNumber = Number(next.port);
+                        const already = panel && portNumber
+                          ? portJumpers.some((jumper) => jumper.id !== jumperForm.id && (
+                            (jumper.a_panel_id === panel.id && jumper.a_port === portNumber) ||
+                            (jumper.b_panel_id === panel.id && jumper.b_port === portNumber)
+                          ))
+                          : false;
+                        setJumperForm({
+                          ...jumperForm,
+                          b_panel_id: panel ? String(panel.id) : "",
+                          b_rack: next.rack,
+                          b_panel: next.panel,
+                          b_port: next.port,
+                          replace: already || jumperForm.replace,
+                        });
+                      }}
+                      rackLabel="Other rack"
+                      panelLabel="Other panel"
+                      portLabel="Other port"
+                    />
+                  </>
+                );
+              })()}
               <label className="field">Jumper type
                 <input value={jumperForm.connector_type} onChange={(event) => setJumperForm({ ...jumperForm, connector_type: event.target.value })} />
               </label>
