@@ -2,18 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import { padPort, parsePort } from "@/lib/panelTies";
+import { panelPickerLabel } from "@/lib/panelLabel";
 import {
   defaultPatch,
   findPanel,
-  panelsInRack,
+  panelsAtLocation,
   portOptionLabel,
   portUse,
-  racksAtLocation,
 } from "@/lib/portOccupancy";
-import { panelChoiceLabel } from "@/lib/panelLabel";
 import type { FiberView, PatchPanel, PortJumper } from "@/lib/types";
 
 export type PatchValue = { rack: string; panel: string; port: string };
+
+function panelKey(panel: Pick<PatchPanel, "rack" | "panel">): string {
+  return `${panel.rack}\t${panel.panel}`;
+}
 
 export function PatchPicker({
   locationId,
@@ -26,7 +29,6 @@ export function PatchPicker({
   ignoreJumperId,
   blockWhen = "fiber",
   required = false,
-  rackLabel = "Rack",
   panelLabel = "Panel",
   portLabel = "Port",
 }: {
@@ -47,15 +49,20 @@ export function PatchPicker({
   const [pendingPort, setPendingPort] = useState<string | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  const racks = locationId ? racksAtLocation(panels, locationId) : [];
-  const rackOptions = value.rack && !racks.includes(value.rack) ? [value.rack, ...racks] : racks;
-  const rackPanels = locationId && value.rack ? panelsInRack(panels, locationId, value.rack) : [];
-  const panelOptions = value.panel && !rackPanels.some((panel) => panel.panel === value.panel)
-    ? [{ panel: value.panel, rack: value.rack, fiber_destination: "", notes: "", connector_type: "", port_count: 0 }, ...rackPanels]
-    : rackPanels;
-  const selectedPanel = locationId && value.rack && value.panel
-    ? findPanel(panels, locationId, value.rack, value.panel)
+  const locationPanels = locationId ? panelsAtLocation(panels, locationId) : [];
+  const namedPanels = locationId && value.panel
+    ? locationPanels.filter((panel) => panel.panel === value.panel)
+    : [];
+  const selectedPanel = locationId && value.panel
+    ? (value.rack ? findPanel(panels, locationId, value.rack, value.panel) : null)
+      ?? (namedPanels.length === 1 ? namedPanels[0] : null)
     : null;
+  const selectedKey = selectedPanel
+    ? panelKey(selectedPanel)
+    : value.rack && value.panel
+      ? panelKey(value)
+      : "";
+  const missingSaved = Boolean(value.panel && !selectedPanel);
   const portCount = selectedPanel?.port_count ?? 0;
   const ports = Array.from({ length: portCount }, (_, index) => index + 1);
   const currentPort = parsePort(value.port);
@@ -69,22 +76,11 @@ export function PatchPicker({
 
   useEffect(() => {
     if (!locationId) return;
-    const next = { rack: value.rack, panel: value.panel, port: value.port };
-    let changed = false;
-    const availableRacks = racksAtLocation(panels, locationId);
-    if (!next.rack && availableRacks.length === 1) {
-      next.rack = availableRacks[0];
-      changed = true;
-    }
-    if (next.rack && !next.panel) {
-      const inRack = panelsInRack(panels, locationId, next.rack);
-      if (inRack.length === 1) {
-        next.panel = inRack[0].panel;
-        changed = true;
-      }
-    }
-    if (changed) onChangeRef.current(next);
-  }, [locationId, panels, value.rack, value.panel, value.port]);
+    if (value.panel) return;
+    const atLocation = panelsAtLocation(panels, locationId);
+    if (atLocation.length !== 1) return;
+    onChangeRef.current({ rack: atLocation[0].rack, panel: atLocation[0].panel, port: value.port });
+  }, [locationId, panels, value.panel, value.port]);
 
   function blocked(port: string): string | null {
     const panel = selectedPanel;
@@ -116,32 +112,34 @@ export function PatchPicker({
     onChange({ ...value, port });
   }
 
+  function choosePanel(key: string) {
+    if (!key) {
+      onChange({ rack: "", panel: "", port: "" });
+      return;
+    }
+    const panel = locationPanels.find((item) => panelKey(item) === key);
+    if (!panel) return;
+    onChange({ rack: panel.rack, panel: panel.panel, port: "" });
+  }
+
   const pendingReason = pendingPort ? blocked(pendingPort) : null;
 
   return (
     <>
-      <label className="field">{rackLabel}
-        <select
-          value={value.rack}
-          disabled={!locationId}
-          required={required}
-          onChange={(event) => onChange({ rack: event.target.value, panel: "", port: "" })}
-        >
-          <option value="">{locationId ? "Select rack" : "Select a location first"}</option>
-          {rackOptions.map((rack) => <option key={rack} value={rack}>{rack}</option>)}
-        </select>
-      </label>
       <label className="field">{panelLabel}
         <select
-          value={value.panel}
-          disabled={!value.rack}
+          value={selectedKey}
+          disabled={!locationId}
           required={required}
-          onChange={(event) => onChange({ ...value, panel: event.target.value, port: "" })}
+          onChange={(event) => choosePanel(event.target.value)}
         >
-          <option value="">{value.rack ? "Select panel" : "Select a rack first"}</option>
-          {panelOptions.map((panel) => (
-            <option key={panel.panel} value={panel.panel}>
-              {panelChoiceLabel(panel)}
+          <option value="">{locationId ? "Select panel" : "Select a location first"}</option>
+          {missingSaved && (
+            <option value={selectedKey}>{value.rack ? `Rack ${value.rack} · ${value.panel}` : value.panel}</option>
+          )}
+          {locationPanels.map((panel) => (
+            <option key={panel.id} value={panelKey(panel)}>
+              {panelPickerLabel(panel)}
             </option>
           ))}
         </select>
@@ -149,11 +147,11 @@ export function PatchPicker({
       <label className="field">{portLabel}
         <select
           value={value.port ? padPort(value.port) : ""}
-          disabled={!value.panel}
+          disabled={!selectedPanel}
           required={required}
           onChange={(event) => choosePort(event.target.value)}
         >
-          <option value="">{value.panel ? "Select port" : "Select a panel first"}</option>
+          <option value="">{selectedPanel ? "Select port" : "Select a panel first"}</option>
           {ranked.map(({ port, use }) => (
             <option key={port} value={padPort(port)}>{portOptionLabel(port, use)}</option>
           ))}

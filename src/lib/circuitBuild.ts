@@ -7,6 +7,7 @@ import {
   deletePortJumper,
   ensureFiberPath,
   listFibers,
+  listPanelPortFibers,
   listPanelTies,
   listPanels,
   listPortJumpers,
@@ -15,6 +16,7 @@ import {
   validatePanelTie,
   type FiberInput,
 } from "@/lib/queries";
+import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import type { PatchPanel } from "@/lib/types";
 
 export type CircuitPort = {
@@ -55,6 +57,7 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
   if (!label) throw new Error("Path label is required");
   if (input.stops.length < 2) throw new Error("A circuit needs an A end and a Z end");
   const panels = await listPanels();
+  const maps = await listPanelPortFibers();
 
   if (input.replace_label) {
     const [fibers, jumpers] = await Promise.all([listFibers(), listPortJumpers()]);
@@ -84,15 +87,23 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
 
     let ties = await listPanelTies();
     let tied = tiedEndForPort(ties, panels, from.location_id, from.rack, from.panel, from.port);
+    const fromAssign = sheathFiberForPort({
+      panel: fromPanel,
+      port: from.port,
+      fiber: null,
+      maps,
+      ties,
+      panels,
+    });
     if (!tied && input.create_missing_ties) {
       const fiberTotal = input.fiber_count && input.fiber_count > 0 ? input.fiber_count : 24;
       const tieInput = {
-        sheath_id: null,
+        sheath_id: fromAssign.sheathId,
         a_panel_id: fromPanel.id,
         b_panel_id: toPanel.id,
         a_start_port: Number(from.port),
         b_start_port: Number(to.port),
-        sheath_start_fiber: 1,
+        sheath_start_fiber: fromAssign.fiberNumber ?? 1,
         port_count: 1,
         fiber_count: fiberTotal,
         fiber_counts: [fiberTotal],
@@ -107,24 +118,41 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
       tied = tiedEndForPort(ties, panels, from.location_id, from.rack, from.panel, from.port);
     }
 
+    const savedFrom = sheathFiberForPort({
+      panel: fromPanel,
+      port: from.port,
+      fiber: null,
+      maps,
+      ties,
+      panels,
+    });
+    const savedTo = sheathFiberForPort({
+      panel: toPanel,
+      port: to.port,
+      fiber: null,
+      maps,
+      ties,
+      panels,
+    });
+
     const fiberInput: FiberInput = {
       circuit_id: label,
       customer_id: input.customer_id ?? "",
       fiber_type: input.fiber_type || "SMF OS2",
-      connector_type: input.connector_type || fromPanel.connector_type || "LC/UPC",
+      connector_type: fromPanel.connector_type || input.connector_type || "LC/UPC",
       status: input.status || "Active",
       notes: input.notes ?? "",
       origin_location_id: from.location_id,
       origin_rack: from.rack,
       origin_panel: from.panel,
       origin_patch: padPort(from.port),
-      sheath_id: tied?.sheathId ?? (index === 0 ? input.sheath_id ?? null : null),
-      sheath_fiber_number: tied?.fiberNumber ?? (index === 0 ? input.sheath_fiber_number ?? null : null),
+      sheath_id: savedFrom.sheathId ?? tied?.sheathId ?? (index === 0 ? input.sheath_id ?? null : null),
+      sheath_fiber_number: savedFrom.fiberNumber ?? tied?.fiberNumber ?? (index === 0 ? input.sheath_fiber_number ?? null : null),
       term_location_id: to.location_id,
       term_rack: to.rack,
       term_panel: to.panel,
       term_patch: padPort(to.port),
-      term_sheath_fiber_number: tied?.fiberNumber ?? null,
+      term_sheath_fiber_number: savedTo.fiberNumber ?? tied?.fiberNumber ?? null,
       path_hops: [],
     };
     const existingFibers = await listFibers();

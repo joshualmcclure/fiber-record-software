@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
+import { LightlineMark } from "@/components/LightlineMark";
 import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
@@ -158,6 +159,25 @@ function matchesFilters(
   if (filters.status && fiber.status !== filters.status) return false;
   if (filters.circuit && !`${fiber.circuit_id} ${fiber.path_label}`.toLowerCase().includes(filters.circuit.toLowerCase())) return false;
   return true;
+}
+
+function originFiberDisplay(
+  fiber: FiberView,
+  panels: PatchPanel[],
+  maps: Bootstrap["panelPortFibers"],
+  ties: PanelTie[],
+) {
+  const panel = panels.find((item) =>
+    item.location_id === fiber.origin_location_id && item.rack === fiber.origin_rack && item.panel === fiber.origin_panel,
+  ) ?? null;
+  return sheathFiberForPort({
+    panel,
+    port: fiber.origin_patch,
+    fiber,
+    maps,
+    ties,
+    panels,
+  });
 }
 
 function padPort(value: string): string {
@@ -722,8 +742,9 @@ export function AppShell() {
       <header className="topbar">
         <div className="brand">
           <img className="brand-mark" src="/etc-logo.png" alt="ETC" />
+          <LightlineMark />
           <div>
-            <h1>Fiber Record</h1>
+            <h1>Lightline</h1>
             <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
           </div>
         </div>
@@ -1227,7 +1248,7 @@ export function AppShell() {
                           <div>{fiber.origin_location_name}</div>
                           <div className="muted">{fiber.origin_rack}/{fiber.origin_panel}/{fiber.origin_patch}</div>
                         </td>
-                        <td><FiberColor fiberNumber={fiber.sheath_fiber_number} /></td>
+                        <td><FiberColor fiberNumber={originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).fiberNumber} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1373,7 +1394,7 @@ export function AppShell() {
                   <tr key={fiber.id} className={fiber.id === selectedFiberId ? "selected" : ""} onClick={() => setSelectedFiberId(fiber.id)}>
                     <td>
                       <div>{fiber.path_label || fiber.circuit_id || "—"}</div>
-                      <div className="muted">{fiber.customer_id || "No customer"} · {fiber.fiber_type} · {fiber.connector_type}</div>
+                      <div className="muted">{fiber.customer_id || "No customer"} · {fiber.fiber_type} · {patchPanels.find((panel) => panel.location_id === fiber.origin_location_id && panel.rack === fiber.origin_rack && panel.panel === fiber.origin_panel)?.connector_type || fiber.connector_type}</div>
                     </td>
                     <td><span className={`status ${fiber.status}`}>{fiber.status}</span></td>
                     <td>
@@ -1384,11 +1405,11 @@ export function AppShell() {
                       )}
                     </td>
                     <td>
-                      <div>{fiber.cable_id || "No sheath"}</div>
+                      <div>{originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).cableId || fiber.cable_id || "No sheath"}</div>
                       {tieForFiber(panelTies, patchPanels, fiber) && (
                         <div className="muted">{panelTieRouteLabel(tieForFiber(panelTies, patchPanels, fiber)!)}</div>
                       )}
-                      <FiberColor fiberNumber={fiber.sheath_fiber_number} />
+                      <FiberColor fiberNumber={originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).fiberNumber} />
                     </td>
                     <td>
                       <div>{fiber.term_location_name || "Dark / open"}</div>
@@ -1544,6 +1565,8 @@ export function AppShell() {
                   jumpers={portJumpers}
                   sheaths={sheaths}
                   locations={locations}
+                  maps={panelPortFibers}
+                  onAssignPortFibers={(panel) => setPanelFiberBatch(panel)}
                   onEditFiber={() => selectedFiber && setFiberForm(selectedFiber)}
                   onAddJumper={() => setJumperForm({
                     a_panel_id: selectedPanel.id,
@@ -2115,6 +2138,7 @@ export function AppShell() {
           jumpers={portJumpers}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
+          onAssignPortFibers={(panel) => setPanelFiberBatch(panel)}
           onDelete={() => {
             const fiber = fiberForm;
             if (!("id" in fiber) || !fiber.id) return;
@@ -2138,6 +2162,7 @@ export function AppShell() {
           panel={panelFiberBatch}
           sheaths={sheaths}
           maps={panelPortFibers}
+          stacked={Boolean(fiberForm)}
           onCancel={() => setPanelFiberBatch(null)}
           onSave={async (value) => {
             await api(`/api/panels/${panelFiberBatch.id}/port-fibers`, { method: "PUT", body: JSON.stringify(value) });

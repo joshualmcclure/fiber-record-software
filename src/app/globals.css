@@ -79,7 +79,46 @@ button { cursor: pointer; }
   flex: 0 0 auto;
   box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
 }
-
+.lightline-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+  flex: 0 0 auto;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12);
+}
+.port-fiber-assign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  grid-column: 1 / -1;
+}
+.port-fiber-assign.missing { color: var(--muted); }
+.path-hop-fibers {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.path-hop-fiber {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.modal-backdrop.stacked { z-index: 2400; }
+.connector-tag {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--cyan);
+  font-size: 12px;
+}
 .brand h1 {
   margin: 0;
   font-size: 18px;
@@ -366,6 +405,8 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
   border-radius: 14px;
   box-shadow: var(--shadow);
   padding: 16px;
+  padding-bottom: 72px;
+  scroll-padding-bottom: 72px;
 }
 
 .modal h2 { margin: 0 0 12px; font-size: 18px; }
@@ -500,6 +541,7 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
   padding: 24px;
   font-family: var(--font-sans), "Segoe UI", sans-serif;
 }
+.circuit-print-brand { margin: 0 0 8px; font-weight: 700; letter-spacing: 0.04em; }
 .circuit-print h1 { margin: 0 0 8px; }
 .circuit-print p { margin: 2px 0; }
 .circuit-print table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
@@ -902,6 +944,8 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
     max-height: calc(100dvh - 16px);
     border-radius: 12px;
     padding: 12px;
+    padding-bottom: 72px;
+    scroll-padding-bottom: 72px;
   }
   input, select, textarea { font-size: 16px; }
   .cards { grid-template-columns: 1fr; }

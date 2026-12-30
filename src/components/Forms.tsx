@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { FiberColor } from "@/components/FiberColor";
+import { useState } from "react";
+import { PortFiberAssign } from "@/components/FiberColor";
 import { api } from "@/lib/client";
 import { formatCoord, parseCoordinatePair, parseLatLngFields } from "@/lib/coords";
 import {
@@ -30,7 +30,8 @@ import {
   type Sheath,
   type Splitter,
 } from "@/lib/types";
-import { tiedEndForPort } from "@/lib/panelTies";
+import { fiberOnPort, padPort, tiedEndForPort } from "@/lib/panelTies";
+import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { pathLengthMeters } from "@/lib/geo";
 import { fiberColorInfo } from "@/lib/tia598";
 import { portUse } from "@/lib/portOccupancy";
@@ -1166,6 +1167,29 @@ function loadPatches(
   return [];
 }
 
+function connectorFor(panels: PatchPanel[], locationId: string, rack: string, panel: string, fallback: string): string {
+  const match = findPanel(panels, Number(locationId), rack, panel);
+  return match?.connector_type?.trim() || fallback || "";
+}
+
+function ConnectorTag({
+  panels,
+  locationId,
+  rack,
+  panel,
+  fallback,
+}: {
+  panels: PatchPanel[];
+  locationId: string;
+  rack: string;
+  panel: string;
+  fallback: string;
+}) {
+  const connector = connectorFor(panels, locationId, rack, panel, fallback);
+  if (!panel || !connector) return null;
+  return <div className="connector-tag">Connector {connector}</div>;
+}
+
 function PathBuildSummary({
   startLocationId,
   startLocation,
@@ -1179,6 +1203,7 @@ function PathBuildSummary({
   fibers,
   jumpers,
   sheaths,
+  maps,
 }: {
   startLocationId: string;
   startLocation: string;
@@ -1192,21 +1217,32 @@ function PathBuildSummary({
   fibers: FiberView[];
   jumpers: PortJumper[];
   sheaths: Sheath[];
+  maps: PanelPortFiber[];
 }) {
   const lines: string[] = [];
   const warnings: string[] = [];
   let feet = 0;
-  if (startPort) lines.push(`Start ${startLocation} ${startRack}/${startPanel} Port ${startPort}`);
-  let previous = startPort ? { location_id: Number(startLocationId), rack: startRack, panel: startPanel, port: startPort } : null;
+  const hopFiber = (locationId: number, rack: string, panelName: string, port: string) => {
+    const panel = findPanel(panels, locationId, rack, panelName);
+    const fiber = panel ? fiberOnPort(fibers, panel.location_id, panel.rack, panel.panel, port) : null;
+    const assigned = sheathFiberForPort({ panel, port, fiber, maps, ties, panels });
+    if (assigned.fiberNumber == null) return " · sheath fiber not assigned";
+    const colors = fiberColorInfo(assigned.fiberNumber);
+    return ` · ${assigned.cableId || "sheath"} F#${assigned.fiberNumber}${colors ? ` · fiber ${colors.fiberColor.name} / tube ${colors.tubeColor.name}` : ""}`;
+  };
   const startPanelRecord = findPanel(panels, Number(startLocationId), startRack, startPanel);
+  if (startPort) lines.push(`Start ${startLocation} ${startRack}/${startPanel} Port ${startPort}${startPanelRecord?.connector_type ? ` · ${startPanelRecord.connector_type}` : ""}${hopFiber(Number(startLocationId), startRack, startPanel, startPort)}`);
+  let previous = startPort ? { location_id: Number(startLocationId), rack: startRack, panel: startPanel, port: startPort } : null;
   if (startPanelRecord && startPort) {
     const use = portUse(startPanelRecord, Number(startPort), fibers, jumpers);
     if (use.used) warnings.push(`Starting port is in use · ${use.label}`);
   }
   for (const patch of patches) {
     const location = locations.find((item) => String(item.id) === patch.location_id)?.name ?? "Location";
-    if (patch.in_port) lines.push(`Patch ${location} ${patch.in_rack}/${patch.in_panel} Port ${patch.in_port}`);
-    if (patch.out_port) lines.push(`Out ${location} ${patch.out_rack}/${patch.out_panel} Port ${patch.out_port}`);
+    const inConnector = connectorFor(panels, patch.location_id, patch.in_rack, patch.in_panel, "");
+    const outConnector = connectorFor(panels, patch.location_id, patch.out_rack, patch.out_panel, "");
+    if (patch.in_port) lines.push(`Patch ${location} ${patch.in_rack}/${patch.in_panel} Port ${patch.in_port}${inConnector ? ` · ${inConnector}` : ""}${hopFiber(Number(patch.location_id), patch.in_rack, patch.in_panel, patch.in_port)}`);
+    if (patch.out_port) lines.push(`Out ${location} ${patch.out_rack}/${patch.out_panel} Port ${patch.out_port}${outConnector ? ` · ${outConnector}` : ""}${hopFiber(Number(patch.location_id), patch.out_rack, patch.out_panel, patch.out_port)}`);
     const from = previous;
     if (from && patch.in_port) {
       const originPanel = panels.find((panel) => panel.location_id === from.location_id && panel.rack === from.rack && panel.panel === from.panel)
@@ -1214,10 +1250,11 @@ function PathBuildSummary({
       const tied = originPanel
         ? tiedEndForPort(ties, panels, originPanel.location_id, from.rack, from.panel, from.port)
         : null;
-      const sheath = tied?.sheathId ? sheaths.find((item) => item.id === tied.sheathId) : null;
+      const fromPanel = findPanel(panels, from.location_id, from.rack, from.panel);
+      const fromFiber = fromPanel ? fiberOnPort(fibers, fromPanel.location_id, fromPanel.rack, fromPanel.panel, from.port) : null;
+      const assigned = sheathFiberForPort({ panel: fromPanel, port: from.port, fiber: fromFiber, maps, ties, panels });
+      const sheath = assigned.sheathId ? sheaths.find((item) => item.id === assigned.sheathId) : tied?.sheathId ? sheaths.find((item) => item.id === tied.sheathId) : null;
       if (sheath) feet += pathLengthMeters(sheath.route) * 3.280839895;
-      const colors = fiberColorInfo(tied?.fiberNumber ?? null);
-      if (tied) lines.push(`Fiber ${tied.fiberNumber}${colors ? ` · ${colors.fiberColor.name} / ${colors.tubeColor.name}` : ""}`);
     }
     const inPanel = findPanel(panels, Number(patch.location_id), patch.in_rack, patch.in_panel);
     if (inPanel && patch.in_port) {
@@ -1231,7 +1268,7 @@ function PathBuildSummary({
   return (
     <div className="card" style={{ marginTop: 8 }}>
       <h3>Path so far</h3>
-      {lines.length === 0 ? <p className="muted">Choose the starting point.</p> : lines.map((line) => <div key={line}>{line}</div>)}
+      {lines.length === 0 ? <p className="muted">Choose the starting point.</p> : lines.map((line, index) => <div key={`${index}-${line}`}>{line}</div>)}
       <div className="muted">Running length {feet ? `${feet.toFixed(1)} ft` : "not mapped yet"}</div>
       {warnings.map((warning) => <p className="error" key={warning}>{warning}</p>)}
     </div>
@@ -1251,6 +1288,7 @@ export function FiberForm({
   onCancel,
   onSave,
   onDelete,
+  onAssignPortFibers,
 }: {
   initial?: FiberView | null;
   locations: Location[];
@@ -1264,6 +1302,7 @@ export function FiberForm({
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
   onDelete?: () => void;
+  onAssignPortFibers?: (panel: PatchPanel) => void;
 }) {
   const seed = initial ?? preset ?? {};
   const [form, setForm] = useState(() => withTiedFarEnd({
@@ -1294,13 +1333,7 @@ export function FiberForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [patches, setPatches] = useState(() => loadPatches(seed, panels, panelTies, fibers, jumpers, sheaths));
-  const fiberNumber = useMemo(() => {
-    const n = Number(form.sheath_fiber_number);
-    return Number.isInteger(n) ? n : null;
-  }, [form.sheath_fiber_number]);
   const selectedSheath = sheaths.find((sheath) => String(sheath.id) === form.sheath_id);
-  const fiberOutOfRange =
-    selectedSheath != null && fiberNumber != null && fiberNumber > selectedSheath.fiber_count;
   const tiedEnd = tiedEndForPort(
     panelTies,
     panels,
@@ -1311,8 +1344,50 @@ export function FiberForm({
   );
 
   function updateOrigin(patch: Partial<typeof form>) {
-    setForm((current) => withTiedFarEnd({ ...current, ...patch }, panels, panelTies, panelPortFibers));
+    setForm((current) => {
+      const next = withTiedFarEnd({ ...current, ...patch }, panels, panelTies, panelPortFibers);
+      const locationId = Number(next.origin_location_id);
+      const panel = findPanel(panels, locationId, next.origin_rack, next.origin_panel);
+      const portNumber = /^\d+$/.test(next.origin_patch) ? Number(next.origin_patch) : null;
+      const mapped = panel && portNumber != null
+        ? panelPortFibers.find((item) => item.panel_id === panel.id && item.port === portNumber)
+        : undefined;
+      const tied = tiedEndForPort(panelTies, panels, locationId, next.origin_rack, next.origin_panel, next.origin_patch);
+      if (mapped || tied) return next;
+      const sameSaved = Boolean(
+        initial &&
+        initial.origin_location_id === locationId &&
+        initial.origin_rack === next.origin_rack &&
+        initial.origin_panel === next.origin_panel &&
+        padPort(initial.origin_patch) === padPort(next.origin_patch || ""),
+      );
+      if (sameSaved) return next;
+      return { ...next, sheath_id: "", sheath_fiber_number: "" };
+    });
   }
+
+  function assignFor(locationId: string, rack: string, panelName: string, port: string, fallback: FiberView | null) {
+    const panel = findPanel(panels, Number(locationId), rack, panelName);
+    const fiber = fallback ?? (panel && port ? fiberOnPort(fibers, panel.location_id, panel.rack, panel.panel, port) : null);
+    return {
+      panel,
+      display: sheathFiberForPort({ panel, port, fiber, maps: panelPortFibers, ties: panelTies, panels }),
+    };
+  }
+
+  const startAssign = assignFor(
+    form.origin_location_id,
+    form.origin_rack,
+    form.origin_panel,
+    form.origin_patch,
+    initial &&
+      initial.origin_location_id === Number(form.origin_location_id) &&
+      initial.origin_rack === form.origin_rack &&
+      initial.origin_panel === form.origin_panel &&
+      padPort(initial.origin_patch) === padPort(form.origin_patch)
+      ? initial
+      : null,
+  );
 
   return (
     <div className="modal-backdrop">
@@ -1323,7 +1398,11 @@ export function FiberForm({
           setSaving(true);
           setError("");
           try {
-            if (!form.connector_type.trim()) throw new Error("Connector type is required");
+            const startConnector = connectorFor(panels, form.origin_location_id, form.origin_rack, form.origin_panel, form.connector_type);
+            const savedStart = startAssign.display;
+            const firstIn = patches[0]
+              ? assignFor(patches[0].location_id, patches[0].in_rack, patches[0].in_panel, patches[0].in_port, null).display
+              : null;
             if (!form.circuit_id.trim() && patches.length > 0) throw new Error("Path label is required to save a path");
             const start = {
               location_id: Number(form.origin_location_id),
@@ -1351,15 +1430,15 @@ export function FiberForm({
             }
             await onSave({
               ...form,
-              connector_type: form.connector_type.trim(),
+              connector_type: startConnector || form.connector_type.trim(),
               origin_location_id: Number(form.origin_location_id),
-              sheath_id: form.sheath_id ? Number(form.sheath_id) : null,
-              sheath_fiber_number: form.sheath_fiber_number ? Number(form.sheath_fiber_number) : null,
+              sheath_id: savedStart.sheathId ?? (form.sheath_id ? Number(form.sheath_id) : null),
+              sheath_fiber_number: savedStart.fiberNumber,
               term_location_id: patches[0] ? Number(patches[0].location_id) : null,
               term_rack: patches[0]?.in_rack || null,
               term_panel: patches[0]?.in_panel || null,
               term_patch: patches[0]?.in_port || null,
-              term_sheath_fiber_number: form.term_sheath_fiber_number ? Number(form.term_sheath_fiber_number) : null,
+              term_sheath_fiber_number: firstIn?.fiberNumber ?? (form.term_sheath_fiber_number ? Number(form.term_sheath_fiber_number) : null),
               path_hops: [],
               stops: patches.length > 0 ? stops : undefined,
               replace_label: initial?.path_label || initial?.circuit_id || undefined,
@@ -1381,10 +1460,6 @@ export function FiberForm({
               {FIBER_TYPES.map((type) => <option key={type}>{type}</option>)}
             </select>
           </label>
-          <ConnectorPicker
-            value={form.connector_type}
-            onChange={(connector_type) => setForm({ ...form, connector_type })}
-          />
           <label className="field">Status
             <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
               {FIBER_STATUSES.map((status) => <option key={status}>{status}</option>)}
@@ -1395,13 +1470,8 @@ export function FiberForm({
               <option value="">None</option>
               {sheaths.map((sheath) => <option key={sheath.id} value={sheath.id}>{sheath.cable_id} · {formatFiberCounts(sheath.fiber_counts?.length ? sheath.fiber_counts : [sheath.fiber_count])} · {sheath.name}</option>)}
             </select>
+            <span className="muted">Filled from the starting port when that port has a sheath fiber. Each later hop uses its own port assignment.</span>
           </label>
-          <label className="field">Sheath fiber number
-            <input value={form.sheath_fiber_number} onChange={(e) => setForm({ ...form, sheath_fiber_number: e.target.value })} />
-            {selectedSheath && <span className="muted">Cable holds fibers 1–{selectedSheath.fiber_count}</span>}
-            {fiberOutOfRange && <span className="error">Fiber number is outside this cable size</span>}
-          </label>
-          <div className="field">TIA-598 color<FiberColor fiberNumber={fiberNumber} /></div>
           {tiedEnd && (
             <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
               Tied ports: this fiber lands on {tiedEnd.farLocationName} rack {tiedEnd.farRack} panel {tiedEnd.farPanel} port {tiedEnd.farPatch} fiber {tiedEnd.fiberNumber}. Route: {tiedEnd.fiberCount} ct{tiedEnd.direction ? ` · ${tiedEnd.direction}` : ""}{tiedEnd.cableId ? ` · ${tiedEnd.cableId}` : " · No map route"}.
@@ -1433,6 +1503,10 @@ export function FiberForm({
             panelLabel="Starting panel"
             portLabel="Starting port"
           />
+          <ConnectorTag panels={panels} locationId={form.origin_location_id} rack={form.origin_rack} panel={form.origin_panel} fallback={form.connector_type} />
+          {form.origin_patch && (
+            <PortFiberAssign display={startAssign.display} panel={startAssign.panel} onAssign={onAssignPortFibers} />
+          )}
           <div className="field" style={{ gridColumn: "1 / -1" }}>
             Path patches
             <span className="muted">Add each next patch in order. The last patch is the end point. If a stop goes in and out, fill the OUT port and the jumper is created on save.</span>
@@ -1467,6 +1541,11 @@ export function FiberForm({
                       portLabel="IN port"
                     />
                   </div>
+                  <ConnectorTag panels={panels} locationId={patch.location_id} rack={patch.in_rack} panel={patch.in_panel} fallback={form.connector_type} />
+                  {patch.in_port && (() => {
+                    const assigned = assignFor(patch.location_id, patch.in_rack, patch.in_panel, patch.in_port, null);
+                    return <PortFiberAssign display={assigned.display} panel={assigned.panel} onAssign={onAssignPortFibers} />;
+                  })()}
                   <div className="form-grid">
                     <PatchPicker
                       locationId={patch.location_id ? Number(patch.location_id) : null}
@@ -1481,6 +1560,11 @@ export function FiberForm({
                       portLabel="OUT port, if this stop continues"
                     />
                   </div>
+                  {patch.out_panel && <ConnectorTag panels={panels} locationId={patch.location_id} rack={patch.out_rack} panel={patch.out_panel} fallback={form.connector_type} />}
+                  {patch.out_port && (() => {
+                    const assigned = assignFor(patch.location_id, patch.out_rack, patch.out_panel, patch.out_port, null);
+                    return <PortFiberAssign display={assigned.display} panel={assigned.panel} onAssign={onAssignPortFibers} />;
+                  })()}
                   <div className="row-actions">
                     <button className="btn" type="button" disabled={index === 0} onClick={() => setPatches((current) => {
                       const next = [...current];
@@ -1535,6 +1619,7 @@ export function FiberForm({
               fibers={fibers}
               jumpers={jumpers}
               sheaths={sheaths}
+              maps={panelPortFibers}
             />
           </div>
           {selectedSheath && (
@@ -1858,12 +1943,14 @@ export function PanelFiberBatchForm({
   panel,
   sheaths,
   maps,
+  stacked,
   onCancel,
   onSave,
 }: {
   panel: PatchPanel;
   sheaths: Sheath[];
   maps: PanelPortFiber[];
+  stacked?: boolean;
   onCancel: () => void;
   onSave: (value: { sheath_id: number | null; ports: { port: number; sheath_fiber_number: number | null }[] }) => Promise<void>;
 }) {
@@ -1916,7 +2003,7 @@ export function PanelFiberBatchForm({
   }
 
   return (
-    <div className="modal-backdrop">
+    <div className={`modal-backdrop${stacked ? " stacked" : ""}`}>
       <form
         className="modal"
         onSubmit={async (event) => {

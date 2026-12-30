@@ -1,9 +1,10 @@
 import { csvEscape, toCsv } from "@/lib/csv";
 import { pathLengthMeters, distanceMeters } from "@/lib/geo";
 import { fiberOnPort, padPort, parsePort, tiedEndForPort } from "@/lib/panelTies";
+import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { jumperFarEnd, jumperForPort, orderedCircuitHops } from "@/lib/pathTrace";
 import { fiberColorInfo } from "@/lib/tia598";
-import type { FiberView, LatLng, Location, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
+import type { FiberView, LatLng, Location, PanelPortFiber, PanelTie, PatchPanel, PortJumper, Sheath } from "@/lib/types";
 
 export type CircuitHopRow = {
   hop: string;
@@ -42,6 +43,7 @@ export type CircuitPlant = {
   ties: PanelTie[];
   jumpers: PortJumper[];
   sheaths: Sheath[];
+  maps?: PanelPortFiber[];
 };
 
 const HOP_HEADERS = [
@@ -138,9 +140,17 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
     const jumper = jumperForPort(plant.jumpers, hop.panelId, hop.port);
     const next = hops[index + 1];
     const previous = hops[index - 1];
-    const sheathId = fiber?.sheath_id ?? tied?.sheathId ?? null;
+    const assigned = sheathFiberForPort({
+      panel,
+      port: String(hop.port),
+      fiber,
+      maps: plant.maps ?? [],
+      ties: plant.ties,
+      panels: plant.panels,
+    });
+    const sheathId = assigned.sheathId ?? fiber?.sheath_id ?? tied?.sheathId ?? null;
     const sheath = sheathId ? plant.sheaths.find((item) => item.id === sheathId) ?? null : null;
-    const fiberNumber = fiber?.sheath_fiber_number ?? tied?.fiberNumber ?? null;
+    const fiberNumber = assigned.fiberNumber;
     const colors = fiberColorInfo(fiberNumber);
     let segmentMeters = 0;
     let jumperText = "";
@@ -168,7 +178,7 @@ export function buildCircuitExport(plant: CircuitPlant, query: { fiberId?: numbe
       connector: panel?.connector_type || fiber?.connector_type || "",
       splice,
       splice_position: "",
-      cable_id: sheath?.cable_id ?? fiber?.cable_id ?? "",
+      cable_id: assigned.cableId ?? sheath?.cable_id ?? fiber?.cable_id ?? "",
       fiber_number: fiberNumber == null ? "" : String(fiberNumber),
       fiber_color: fiberColor,
       tube_color: tubeColor,

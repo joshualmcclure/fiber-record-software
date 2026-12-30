@@ -14,7 +14,13 @@ export function racksAtLocation(panels: PatchPanel[], locationId: number): strin
 export function panelsInRack(panels: PatchPanel[], locationId: number, rack: string): PatchPanel[] {
   return panels
     .filter((panel) => panel.location_id === locationId && panel.rack === rack)
-    .sort((a, b) => a.panel.localeCompare(b.panel));
+    .sort((a, b) => a.panel.localeCompare(b.panel, undefined, { numeric: true }));
+}
+
+export function panelsAtLocation(panels: PatchPanel[], locationId: number): PatchPanel[] {
+  return panels
+    .filter((panel) => panel.location_id === locationId)
+    .sort((a, b) => a.rack.localeCompare(b.rack, undefined, { numeric: true }) || a.panel.localeCompare(b.panel, undefined, { numeric: true }));
 }
 
 export function findPanel(panels: PatchPanel[], locationId: number, rack: string, panelName: string): PatchPanel | null {
@@ -22,11 +28,11 @@ export function findPanel(panels: PatchPanel[], locationId: number, rack: string
 }
 
 export function defaultPatch(panels: PatchPanel[], locationId: number): { rack: string; panel: string; port: string } {
-  const racks = racksAtLocation(panels, locationId);
-  const rack = racks.length === 1 ? racks[0] : "";
-  const inRack = rack ? panelsInRack(panels, locationId, rack) : [];
-  const panel = inRack.length === 1 ? inRack[0].panel : "";
-  return { rack, panel, port: "" };
+  const atLocation = panelsAtLocation(panels, locationId);
+  if (atLocation.length === 1) {
+    return { rack: atLocation[0].rack, panel: atLocation[0].panel, port: "" };
+  }
+  return { rack: "", panel: "", port: "" };
 }
 
 export function portUse(

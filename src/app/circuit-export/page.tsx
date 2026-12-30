@@ -21,6 +21,7 @@ export default function CircuitExportPage() {
             ties: data.panelTies,
             jumpers: data.portJumpers ?? [],
             sheaths: data.sheaths,
+            maps: data.panelPortFibers ?? [],
           },
           {
             fiberId: Number(params.get("fiber")) || null,
@@ -43,6 +44,7 @@ export default function CircuitExportPage() {
       <div className="circuit-print-actions">
         <button className="btn primary" type="button" onClick={() => window.print()}>Print / save PDF</button>
       </div>
+      <p className="circuit-print-brand">Lightline circuit report</p>
       <h1>{report.label || "Circuit"}</h1>
       <p>A end: {report.a_location || "—"}</p>
       <p>Z end: {report.z_location || "—"}</p>

@@ -24,3 +24,9 @@ export function panelChoiceLabel(panel: Pick<PatchPanel, "fiber_destination" | "
   const secondary = panelSecondaryLabel(panel);
   return secondary ? `${primary} · ${secondary}` : primary;
 }
+
+export function panelPickerLabel(panel: Pick<PatchPanel, "fiber_destination" | "rack" | "panel" | "notes">): string {
+  const z = panelZLocation(panel);
+  const secondary = `Rack ${panel.rack} · ${panel.panel}`;
+  return z ? `${z} · ${secondary}` : secondary;
+}

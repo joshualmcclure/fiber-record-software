@@ -1,6 +1,6 @@
 import { badRequest, guard } from "@/lib/guard";
 import { buildCircuitExport, circuitExportCsv, circuitExportSheet, circuitQuery } from "@/lib/circuitExport";
-import { listFibers, listLocations, listPanels, listPanelTies, listPortJumpers, listSheaths } from "@/lib/queries";
+import { listFibers, listLocations, listPanelPortFibers, listPanels, listPanelTies, listPortJumpers, listSheaths } from "@/lib/queries";
 import { writeXlsx } from "@/lib/xlsx";
 
 export const dynamic = "force-dynamic";
@@ -10,16 +10,17 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const url = new URL(request.url);
   const format = url.searchParams.get("format") || "csv";
-  const [locations, panels, fibers, ties, jumpers, sheaths] = await Promise.all([
+  const [locations, panels, fibers, ties, jumpers, sheaths, maps] = await Promise.all([
     listLocations(),
     listPanels(),
     listFibers(),
     listPanelTies(),
     listPortJumpers(),
     listSheaths(),
+    listPanelPortFibers(),
   ]);
   const report = buildCircuitExport(
-    { locations, panels, fibers, ties, jumpers, sheaths },
+    { locations, panels, fibers, ties, jumpers, sheaths, maps },
     circuitQuery(url.searchParams),
   );
   if (!report) return badRequest("No circuit matched that path label or fiber record");

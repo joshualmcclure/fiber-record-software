@@ -15,8 +15,15 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Fiber Record",
+  title: "Lightline",
   description: "Track fiber terminations, patch panels, and cable routes on an interactive map.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/lightline-mark.svg", type: "image/svg+xml" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export default function RootLayout({

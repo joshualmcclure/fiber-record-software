@@ -1,4 +1,6 @@
 import { fiberColorInfo } from "@/lib/tia598";
+import type { PortFiberDisplay } from "@/lib/panelPortFibers";
+import type { PatchPanel } from "@/lib/types";
 
 export function FiberColor({ fiberNumber }: { fiberNumber: number | null | undefined }) {
   const info = fiberColorInfo(fiberNumber);
@@ -11,5 +13,35 @@ export function FiberColor({ fiberNumber }: { fiberNumber: number | null | undef
         {fiberNumber} · T{info.tubeNumber} {info.tubeColor.name} / {info.fiberColor.name}
       </span>
     </span>
+  );
+}
+
+export function PortFiberAssign({
+  display,
+  panel,
+  onAssign,
+}: {
+  display: PortFiberDisplay;
+  panel: PatchPanel | null;
+  onAssign?: (panel: PatchPanel) => void;
+}) {
+  if (!panel) return null;
+  if (display.fiberNumber == null) {
+    return (
+      <div className="port-fiber-assign missing">
+        <span>Sheath fiber not assigned on this port.</span>
+        {onAssign && (
+          <button className="btn" type="button" onClick={() => onAssign(panel)}>
+            Set fibers on this panel
+          </button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="port-fiber-assign">
+      <span>{display.cableId || "No sheath"} · F#{display.fiberNumber}</span>
+      <FiberColor fiberNumber={display.fiberNumber} />
+    </div>
   );
 }
