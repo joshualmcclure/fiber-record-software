@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 64" role="img" aria-label="Lightline">
-  <rect x="0" y="0" width="64" height="64" rx="14" fill="#071018"/>
-  <path d="M10 42 C22 42, 24 22, 36 22 S50 34, 54 28" fill="none" stroke="#1d6f78" stroke-width="6" stroke-linecap="round"/>
-  <path d="M10 42 C22 42, 24 22, 36 22 S50 34, 54 28" fill="none" stroke="#3dd6c6" stroke-width="2.5" stroke-linecap="round"/>
-  <circle cx="54" cy="28" r="7" fill="#f0b429" opacity="0.28"/>
-  <circle cx="54" cy="28" r="3.4" fill="#ffe7a3"/>
-  <text x="78" y="42" fill="#e7f2f7" font-family="IBM Plex Sans, Segoe UI, sans-serif" font-size="28" font-weight="600" letter-spacing="0.5">Lightline</text>
-</svg>

@@ -1,6 +1,6 @@
-# Lightline
+# StrandTrace
 
-Lightline is a plant-records workspace for fiber optic terminations, patch panel assignments, and cable route overlays. It is Lightline by ETC.
+StrandTrace is a plant-records workspace for fiber optic terminations, patch panel assignments, and cable route overlays. It is StrandTrace by ETC.
 
 ## What it tracks
 

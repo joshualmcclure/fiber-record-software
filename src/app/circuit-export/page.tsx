@@ -44,7 +44,14 @@ export default function CircuitExportPage() {
       <div className="circuit-print-actions">
         <button className="btn primary" type="button" onClick={() => window.print()}>Print / save PDF</button>
       </div>
-      <p className="circuit-print-brand">Lightline circuit report</p>
+      <p className="circuit-print-brand">
+        <img src="/strandtrace-mark.svg" alt="" />
+        <span className="strandtrace-wordmark">
+          <span className="strand">STRAND</span>
+          <span className="trace">TRACE</span>
+        </span>
+        <span>circuit report</span>
+      </p>
       <h1>{report.label || "Circuit"}</h1>
       <p>A end: {report.a_location || "—"}</p>
       <p>Z end: {report.z_location || "—"}</p>

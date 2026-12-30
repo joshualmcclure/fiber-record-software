@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FiberColor } from "@/components/FiberColor";
-import { LightlineMark } from "@/components/LightlineMark";
+import { StrandTraceMark, StrandTraceWordmark } from "@/components/StrandTraceMark";
 import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, PoleForm, SheathForm, SplitterForm } from "@/components/Forms";
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
@@ -742,9 +742,9 @@ export function AppShell() {
       <header className="topbar">
         <div className="brand">
           <img className="brand-mark" src="/etc-logo.png" alt="ETC" />
-          <LightlineMark />
+          <StrandTraceMark />
           <div>
-            <h1>Lightline</h1>
+            <h1><StrandTraceWordmark /></h1>
             <p>Terminations, poles, splice cases, cabinets, PON splitters, and route overlays</p>
           </div>
         </div>
