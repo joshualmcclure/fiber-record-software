@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { execSql, sql } from "./db";
-import type { FiberRecord, FiberView, LatLng, Location, PanelPortFiber, PanelTie, PatchPanel, Pole, Sheath, Splitter } from "./types";
+import type { FiberRecord, FiberView, LatLng, Location, PanelPortFiber, PanelTie, PatchPanel, Pole, PortJumper, Sheath, Splitter } from "./types";
 import { fiberOnPort, padPort, sheathConnectsLocations, tiedEndForPort } from "./panelTies";
 import { normalizeFiberCounts } from "./fiberCounts";
 import { normalizePortLabels } from "./splitterPorts";
@@ -87,7 +87,32 @@ function mapFiber(row: FiberView): FiberView {
     term_location_id: row.term_location_id == null ? null : Number(row.term_location_id),
     term_sheath_fiber_number:
       row.term_sheath_fiber_number == null ? null : Number(row.term_sheath_fiber_number),
+    path_hops: parsePathHops(row.path_hops),
+    path_id: row.path_id == null ? null : Number(row.path_id),
+    path_label: row.path_label || row.circuit_id || "",
   };
+}
+
+function parsePathHops(value: unknown): FiberView["path_hops"] {
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    try {
+      raw = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const hop = item as { location_id?: unknown; rack?: unknown; panel?: unknown; patch?: unknown };
+    const location_id = Number(hop.location_id);
+    const rack = String(hop.rack ?? "").trim();
+    const panel = String(hop.panel ?? "").trim();
+    const patch = String(hop.patch ?? "").trim();
+    if (!Number.isInteger(location_id) || !rack || !panel || !patch) return [];
+    return [{ location_id, rack, panel, patch }];
+  });
 }
 
 const FIBER_SELECT = `
@@ -95,8 +120,10 @@ const FIBER_SELECT = `
     ol.name as origin_location_name,
     tl.name as term_location_name,
     s.cable_id,
-    s.name as sheath_name
+    s.name as sheath_name,
+    cp.label as path_label
   from fiber_records f
+  left join circuit_paths cp on cp.id = f.path_id
   join locations ol on ol.id = f.origin_location_id
   left join locations tl on tl.id = f.term_location_id
   left join sheaths s on s.id = f.sheath_id
@@ -318,6 +345,7 @@ export type FiberInput = {
   term_panel: string | null;
   term_patch: string | null;
   term_sheath_fiber_number: number | null;
+  path_hops?: { location_id: number; rack: string; panel: string; patch: string }[];
 };
 
 export async function createFiber(input: FiberInput): Promise<FiberView> {
@@ -326,8 +354,8 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       circuit_id, customer_id, fiber_type, connector_type, status, notes,
       origin_location_id, origin_rack, origin_panel, origin_patch,
       sheath_id, sheath_fiber_number,
-      term_location_id, term_rack, term_panel, term_patch, term_sheath_fiber_number
-    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+      term_location_id, term_rack, term_panel, term_patch, term_sheath_fiber_number, path_hops
+    ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::jsonb)
     returning id`,
     [
       input.circuit_id,
@@ -347,12 +375,14 @@ export async function createFiber(input: FiberInput): Promise<FiberView> {
       input.term_panel,
       input.term_patch,
       input.term_sheath_fiber_number,
+      JSON.stringify(input.path_hops ?? []),
     ],
   );
   const created = await getFiber(Number(rows[0].id));
   if (!created) throw new Error("Fiber record was not created");
   await syncPortFibersFromFiber(created);
-  return created;
+  await ensureFiberPath(created.id, input.circuit_id);
+  return (await getFiber(created.id)) ?? created;
 }
 
 export async function updateFiber(id: number, input: FiberInput): Promise<FiberView | null> {
@@ -362,7 +392,7 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       origin_location_id = $8, origin_rack = $9, origin_panel = $10, origin_patch = $11,
       sheath_id = $12, sheath_fiber_number = $13,
       term_location_id = $14, term_rack = $15, term_panel = $16, term_patch = $17,
-      term_sheath_fiber_number = $18, updated_at = now()
+      term_sheath_fiber_number = $18, path_hops = $19::jsonb, updated_at = now()
      where id = $1 returning id`,
     [
       id,
@@ -383,11 +413,16 @@ export async function updateFiber(id: number, input: FiberInput): Promise<FiberV
       input.term_panel,
       input.term_patch,
       input.term_sheath_fiber_number,
+      JSON.stringify(input.path_hops ?? []),
     ],
   );
   if (!rows[0]) return null;
   const updated = await getFiber(id);
-  if (updated) await syncPortFibersFromFiber(updated);
+  if (updated) {
+    await syncPortFibersFromFiber(updated);
+    await ensureFiberPath(updated.id, input.circuit_id);
+    return (await getFiber(id)) ?? updated;
+  }
   return updated;
 }
 
@@ -1204,6 +1239,10 @@ export async function reseedSampleData(): Promise<void> {
   await execSql(splitterCalix);
   const panelFiberDestination = await readFile("migrations/013_panel_fiber_destination.sql", "utf8");
   await execSql(panelFiberDestination);
+  const fiberPathHops = await readFile("migrations/014_fiber_path_hops.sql", "utf8");
+  await execSql(fiberPathHops);
+  const portJumpers = await readFile("migrations/015_port_jumpers_path_labels.sql", "utf8");
+  await execSql(portJumpers);
 
   for (const location of keptLocations) {
     const sample = await sql<{ id: number }>(
@@ -1249,4 +1288,216 @@ export async function findLocationByName(name: string): Promise<Location | null>
 export async function findSheathByCableId(cableId: string): Promise<Sheath | null> {
   const rows = await sql<Sheath>("select * from sheaths where lower(cable_id) = lower($1) limit 1", [cableId]);
   return rows[0] ? mapSheath(rows[0]) : null;
+}
+
+const JUMPER_SELECT = `
+  select j.*,
+    l.name as location_name,
+    a.rack as a_rack, a.panel as a_panel,
+    b.rack as b_rack, b.panel as b_panel,
+    cp.label as path_label
+  from port_jumpers j
+  join locations l on l.id = j.location_id
+  join patch_panels a on a.id = j.a_panel_id
+  join patch_panels b on b.id = j.b_panel_id
+  left join circuit_paths cp on cp.id = j.path_id
+`;
+
+function mapJumper(row: PortJumper): PortJumper {
+  return {
+    ...row,
+    location_id: Number(row.location_id),
+    a_panel_id: Number(row.a_panel_id),
+    b_panel_id: Number(row.b_panel_id),
+    a_port: Number(row.a_port),
+    b_port: Number(row.b_port),
+    length_feet: row.length_feet == null ? null : Number(row.length_feet),
+    path_id: row.path_id == null ? null : Number(row.path_id),
+    path_label: row.path_label ?? "",
+  };
+}
+
+export async function listPortJumpers(): Promise<PortJumper[]> {
+  const rows = await sql<PortJumper>(`${JUMPER_SELECT} order by l.name, a.rack, a.panel, j.a_port`);
+  return rows.map(mapJumper);
+}
+
+export async function getPortJumper(id: number): Promise<PortJumper | null> {
+  const rows = await sql<PortJumper>(`${JUMPER_SELECT} where j.id = $1`, [id]);
+  return rows[0] ? mapJumper(rows[0]) : null;
+}
+
+export async function ensureFiberPath(fiberId: number, label: string): Promise<number> {
+  const fiber = await sql<{ path_id: number | null }>("select path_id from fiber_records where id = $1", [fiberId]);
+  const pathId = fiber[0]?.path_id == null ? null : Number(fiber[0].path_id);
+  if (pathId) {
+    await setPathLabel(pathId, label);
+    return pathId;
+  }
+  const created = await sql<{ id: number }>("insert into circuit_paths (label) values ($1) returning id", [label]);
+  await sql("update fiber_records set path_id = $2 where id = $1", [fiberId, created[0].id]);
+  return Number(created[0].id);
+}
+
+export async function setPathLabel(pathId: number, label: string): Promise<void> {
+  await sql("update circuit_paths set label = $2, updated_at = now() where id = $1", [pathId, label]);
+  await sql("update fiber_records set circuit_id = $2, updated_at = now() where path_id = $1", [pathId, label]);
+}
+
+export async function mergePaths(keepPathId: number, dropPathId: number, label: string): Promise<void> {
+  if (keepPathId === dropPathId) {
+    await setPathLabel(keepPathId, label);
+    return;
+  }
+  await sql("update fiber_records set path_id = $2 where path_id = $1", [dropPathId, keepPathId]);
+  await sql("update port_jumpers set path_id = $2 where path_id = $1", [dropPathId, keepPathId]);
+  await setPathLabel(keepPathId, label);
+  await sql("delete from circuit_paths where id = $1", [dropPathId]);
+}
+
+export type JumperInput = {
+  a_panel_id: number;
+  a_port: number;
+  b_panel_id: number;
+  b_port: number;
+  connector_type: string;
+  length_feet: number | null;
+  notes: string;
+  keep_label?: string;
+  replace?: boolean;
+};
+
+export async function jumperOnPort(panelId: number, port: number, ignoreId?: number): Promise<PortJumper | null> {
+  const rows = await sql<PortJumper>(
+    `${JUMPER_SELECT} where ((j.a_panel_id = $1 and j.a_port = $2) or (j.b_panel_id = $1 and j.b_port = $2)) and ($3::int is null or j.id <> $3) limit 1`,
+    [panelId, port, ignoreId ?? null],
+  );
+  return rows[0] ? mapJumper(rows[0]) : null;
+}
+
+export async function validateJumper(input: JumperInput, ignoreId?: number): Promise<string | null> {
+  const [panelA, panelB] = await Promise.all([getPanel(input.a_panel_id), getPanel(input.b_panel_id)]);
+  if (!panelA || !panelB) return "Both ports need a patch panel";
+  if (panelA.location_id !== panelB.location_id) return "A jumper can only tie ports at the same location";
+  if (input.a_panel_id === input.b_panel_id && input.a_port === input.b_port) return "A port cannot be jumpered to itself";
+  if (input.a_port < 1 || input.a_port > panelA.port_count || input.b_port < 1 || input.b_port > panelB.port_count) {
+    return "That port is outside the panel size";
+  }
+  const takenA = await jumperOnPort(input.a_panel_id, input.a_port, ignoreId);
+  const takenB = await jumperOnPort(input.b_panel_id, input.b_port, ignoreId);
+  if ((takenA || takenB) && !input.replace) return "One of those ports is already jumpered. Replace the existing jumper to continue.";
+  return null;
+}
+
+async function pathForPort(panelId: number, port: number): Promise<{ pathId: number | null; label: string }> {
+  const panel = await getPanel(panelId);
+  if (!panel) return { pathId: null, label: "" };
+  const fibers = await listFibers();
+  const fiber = fibers.find((item) => {
+    const ports = [
+      item.origin_location_id === panel.location_id && item.origin_rack === panel.rack && item.origin_panel === panel.panel
+        ? Number(item.origin_patch)
+        : null,
+      item.term_location_id === panel.location_id && item.term_rack === panel.rack && item.term_panel === panel.panel
+        ? Number(item.term_patch)
+        : null,
+      ...(item.path_hops ?? [])
+        .filter((hop) => hop.location_id === panel.location_id && hop.rack === panel.rack && hop.panel === panel.panel)
+        .map((hop) => Number(hop.patch)),
+    ];
+    return ports.includes(port);
+  });
+  if (fiber?.path_id) return { pathId: fiber.path_id, label: fiber.path_label || fiber.circuit_id };
+  const jumper = await jumperOnPort(panelId, port);
+  if (jumper?.path_id) return { pathId: jumper.path_id, label: jumper.path_label };
+  return { pathId: null, label: fiber?.circuit_id ?? "" };
+}
+
+export async function jumperLabelConflict(input: JumperInput): Promise<{ labels: string[]; pathIds: number[] } | null> {
+  const a = await pathForPort(input.a_panel_id, input.a_port);
+  const b = await pathForPort(input.b_panel_id, input.b_port);
+  const labels = [a.label, b.label].filter(Boolean);
+  if (labels.length === 2 && labels[0] !== labels[1] && !input.keep_label) {
+    return { labels, pathIds: [a.pathId, b.pathId].filter((id): id is number => id != null) };
+  }
+  return null;
+}
+
+export async function savePortJumper(input: JumperInput, id?: number): Promise<PortJumper> {
+  const panelA = await getPanel(input.a_panel_id);
+  if (!panelA) throw new Error("Panel was not found");
+  if (input.replace) {
+    const existing = [await jumperOnPort(input.a_panel_id, input.a_port, id), await jumperOnPort(input.b_panel_id, input.b_port, id)];
+    for (const jumper of existing) {
+      if (jumper) await deletePortJumper(jumper.id);
+    }
+  }
+  let jumperId = id;
+  if (jumperId) {
+    await sql("delete from port_jumper_ends where jumper_id = $1", [jumperId]);
+    await sql(
+      `update port_jumpers set location_id = $2, a_panel_id = $3, a_port = $4, b_panel_id = $5, b_port = $6,
+       connector_type = $7, length_feet = $8, notes = $9, updated_at = now() where id = $1`,
+      [jumperId, panelA.location_id, input.a_panel_id, input.a_port, input.b_panel_id, input.b_port, input.connector_type, input.length_feet, input.notes],
+    );
+  } else {
+    const rows = await sql<{ id: number }>(
+      `insert into port_jumpers (location_id, a_panel_id, a_port, b_panel_id, b_port, connector_type, length_feet, notes)
+       values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
+      [panelA.location_id, input.a_panel_id, input.a_port, input.b_panel_id, input.b_port, input.connector_type, input.length_feet, input.notes],
+    );
+    jumperId = Number(rows[0].id);
+  }
+  await sql("insert into port_jumper_ends (jumper_id, panel_id, port) values ($1,$2,$3), ($1,$4,$5)", [
+    jumperId, input.a_panel_id, input.a_port, input.b_panel_id, input.b_port,
+  ]);
+  const a = await pathForPort(input.a_panel_id, input.a_port);
+  const b = await pathForPort(input.b_panel_id, input.b_port);
+  const label = input.keep_label || a.label || b.label || "";
+  let pathId = a.pathId ?? b.pathId;
+  if (!pathId) {
+    const created = await sql<{ id: number }>("insert into circuit_paths (label) values ($1) returning id", [label]);
+    pathId = Number(created[0].id);
+  }
+  if (a.pathId && b.pathId && a.pathId !== b.pathId) await mergePaths(pathId, a.pathId === pathId ? b.pathId : a.pathId, label);
+  else await setPathLabel(pathId, label);
+  await sql("update port_jumpers set path_id = $2 where id = $1", [jumperId, pathId]);
+  const saved = await getPortJumper(jumperId);
+  if (!saved) throw new Error("Jumper was not saved");
+  return saved;
+}
+
+export async function deletePortJumper(id: number): Promise<boolean> {
+  const rows = await sql<{ id: number }>("delete from port_jumpers where id = $1 returning id", [id]);
+  return Boolean(rows[0]);
+}
+
+export async function panelTieLabelConflict(input: PanelTieInput): Promise<string[] | null> {
+  const labels = new Set<string>();
+  for (let offset = 0; offset < input.port_count; offset += 1) {
+    const a = await pathForPort(input.a_panel_id, input.a_start_port + offset);
+    const b = await pathForPort(input.b_panel_id, input.b_start_port + offset);
+    if (a.label) labels.add(a.label);
+    if (b.label) labels.add(b.label);
+  }
+  return labels.size > 1 ? [...labels] : null;
+}
+
+export async function joinTiedPathLabels(input: PanelTieInput, keepLabel?: string): Promise<void> {
+  for (let offset = 0; offset < input.port_count; offset += 1) {
+    const a = await pathForPort(input.a_panel_id, input.a_start_port + offset);
+    const b = await pathForPort(input.b_panel_id, input.b_start_port + offset);
+    const label = keepLabel || a.label || b.label;
+    if (!label && !a.pathId && !b.pathId) continue;
+    let pathId = a.pathId ?? b.pathId;
+    if (!pathId) {
+      const created = await sql<{ id: number }>("insert into circuit_paths (label) values ($1) returning id", [label]);
+      pathId = Number(created[0].id);
+    }
+    if (a.pathId && b.pathId && a.pathId !== b.pathId) {
+      await mergePaths(pathId, a.pathId === pathId ? b.pathId : a.pathId, label);
+    } else if (label) {
+      await setPathLabel(pathId, label);
+    }
+  }
 }

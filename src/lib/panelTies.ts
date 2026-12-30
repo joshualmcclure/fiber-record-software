@@ -129,12 +129,17 @@ export function fiberOnPort(
       ) {
         return true;
       }
-      return (
+      if (
         fiber.term_location_id === locationId &&
         fiber.term_rack === rack &&
         fiber.term_panel === panel &&
         fiber.term_patch != null &&
         padPort(fiber.term_patch) === pos
+      ) {
+        return true;
+      }
+      return (fiber.path_hops ?? []).some(
+        (hop) => hop.location_id === locationId && hop.rack === rack && hop.panel === panel && padPort(hop.patch) === pos,
       );
     }) ?? null
   );

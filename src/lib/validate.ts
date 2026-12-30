@@ -192,8 +192,32 @@ export function parseFiberBody(body: Record<string, unknown>): { error: string }
       term_panel: asOptionalText(body.term_panel, 40),
       term_patch: asOptionalText(body.term_patch, 40),
       term_sheath_fiber_number,
+      path_hops: parsePathHops(body.path_hops),
     },
   };
+}
+
+function parsePathHops(value: unknown): { location_id: number; rack: string; panel: string; patch: string }[] {
+  if (value == null || value === "") return [];
+  let raw: unknown = value;
+  if (typeof value === "string") {
+    try {
+      raw = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 40).flatMap((item) => {
+    if (!item || typeof item !== "object") return [];
+    const hop = item as Record<string, unknown>;
+    const location_id = asInt(hop.location_id);
+    const rack = asText(hop.rack, 40);
+    const panel = asText(hop.panel, 40);
+    const patch = asText(hop.patch, 40);
+    if (location_id == null || !rack || !panel || !patch) return [];
+    return [{ location_id, rack, panel, patch }];
+  });
 }
 
 export function parsePanelBody(body: Record<string, unknown>): { error: string } | { value: PanelInput } {

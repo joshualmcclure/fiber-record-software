@@ -191,6 +191,7 @@ export function MapCanvas({
   selectedLocation,
   selectedPoleId,
   selectedSheathId,
+  highlightSheathIds,
   selectedFiber,
   draftRoute,
   editRoute,
@@ -213,6 +214,7 @@ export function MapCanvas({
   selectedLocation: Location | null;
   selectedPoleId: number | null;
   selectedSheathId: number | null;
+  highlightSheathIds?: number[];
   selectedFiber: FiberView | null;
   draftRoute: LatLng[];
   editRoute: LatLng[];
@@ -286,7 +288,7 @@ export function MapCanvas({
       <MapClicks mode={mode} poles={poles} onPlace={onPlace} onDrawPoint={onDrawPoint} />
 
       {sheaths.map((sheath) => {
-        const selected = sheath.id === selectedSheathId || sheath.id === selectedFiber?.sheath_id;
+        const selected = sheath.id === selectedSheathId || sheath.id === selectedFiber?.sheath_id || (highlightSheathIds ?? []).includes(sheath.id);
         const route = mode === "edit" && sheath.id === selectedSheathId ? editRoute : sheath.route;
         if (route.length < 2) return null;
         const used = fibers.filter((fiber) => fiber.sheath_id === sheath.id).length;

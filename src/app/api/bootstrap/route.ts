@@ -5,6 +5,7 @@ import {
   listPanels,
   listPanelPortFibers,
   listPanelTies,
+  listPortJumpers,
   listPoles,
   listSheaths,
   listSplitters,
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const denied = await guard(request);
   if (denied) return denied;
-  const [locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, splitters, sample] = await Promise.all([
+  const [locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, sample] = await Promise.all([
     listLocations(),
     listPoles(),
     listSheaths(),
@@ -24,8 +25,9 @@ export async function GET(request: Request) {
     listPanels(),
     listPanelTies(),
     listPanelPortFibers(),
+    listPortJumpers(),
     listSplitters(),
     samplePresent(),
   ]);
-  return json({ locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, splitters, samplePresent: sample });
+  return json({ locations, poles, sheaths, fibers, panels, panelTies, panelPortFibers, portJumpers, splitters, samplePresent: sample });
 }

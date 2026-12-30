@@ -10,6 +10,9 @@ import {
   fiberExceedsSheath,
   findLocationByName,
   findSheathByCableId,
+  listPanels,
+  savePortJumper,
+  validateJumper,
   getFiber,
   getLocation,
   getPanel,
@@ -213,6 +216,9 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
   const splitters = kindRows.length
     ? kindRows.filter((row) => kindOf(row) === "splitter" || kindOf(row) === "pon_splitter")
     : pickSheet(sheets, "PON Splitters", "Splitters", "Splitter");
+  const jumpers = kindRows.length
+    ? kindRows.filter((row) => kindOf(row) === "port_jumper" || kindOf(row) === "jumper")
+    : [];
   const routes = kindRows.length
     ? kindRows.filter((row) => ["route", "sheath", "cable"].includes(kindOf(row)))
     : pickSheet(sheets, "Routes", "Sheaths", "Cables");
@@ -226,6 +232,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
     ["Patch Panels", panels],
     ["Routes", routes],
     ["PON Splitters", splitters],
+    ["Jumpers", jumpers],
     ["Fiber Records", fibers],
   ] as const;
   if (groups.every(([, rows]) => rows.length === 0)) {
@@ -378,6 +385,38 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
       await upsertPanel(parsed.value);
       result.created += 1;
     }
+  }
+
+  for (const [index, row] of jumpers.entries()) {
+    const locationName = cell(row, "host_location", "location");
+    const location = locationName ? await findLocationByName(locationName) : null;
+    const panelsHere = location ? (await listPanels()).filter((panel) => panel.location_id === location.id) : [];
+    const panelA = panelsHere.find((panel) => panel.rack === cell(row, "rack") && panel.panel === cell(row, "panel"));
+    const far = cell(row, "notes").split("↔")[1]?.trim() ?? "";
+    const farMatch = /^(\S+)\/(\S+)\s+Port\s+(\d+)/.exec(far);
+    const panelB = farMatch ? panelsHere.find((panel) => panel.rack === farMatch[1] && panel.panel === farMatch[2]) : null;
+    if (!panelA || !panelB || !farMatch) {
+      result.errors.push(`Jumpers row ${index + 2}: both jumper ports were not found`);
+      continue;
+    }
+    const input = {
+      a_panel_id: panelA.id,
+      a_port: Number(cell(row, "slot")),
+      b_panel_id: panelB.id,
+      b_port: Number(farMatch[3]),
+      connector_type: cell(row, "connector_type"),
+      length_feet: cell(row, "capacity") ? Number(cell(row, "capacity")) : null,
+      notes: cell(row, "notes"),
+      keep_label: cell(row, "fiber_destination", "path_label") || undefined,
+      replace: true,
+    };
+    const problem = await validateJumper(input);
+    if (problem) {
+      result.errors.push(`Jumpers row ${index + 2}: ${problem}`);
+      continue;
+    }
+    await savePortJumper(input);
+    result.created += 1;
   }
 
   for (const [index, row] of routes.entries()) {
@@ -560,7 +599,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
       continue;
     }
     const parsed = parseFiberBody({
-      circuit_id: keepText(cell(row, "circuit_id", "circuit"), existingFiber?.circuit_id),
+      circuit_id: keepText(cell(row, "path_label", "circuit_id", "circuit"), existingFiber?.path_label || existingFiber?.circuit_id),
       customer_id: keepText(cell(row, "customer_id", "customer"), existingFiber?.customer_id),
       fiber_type: cell(row, "fiber_type") || existingFiber?.fiber_type || "SMF OS2",
       connector_type: cell(row, "connector_type", "connector") || existingFiber?.connector_type || "LC/UPC",
@@ -577,6 +616,7 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
       term_panel: keepText(cell(row, "term_panel"), existingFiber?.term_panel),
       term_patch: keepText(cell(row, "term_patch"), existingFiber?.term_patch),
       term_sheath_fiber_number: keepNumber(cell(row, "term_sheath_fiber_number"), existingFiber?.term_sheath_fiber_number),
+      path_hops: cell(row, "path_hops") || existingFiber?.path_hops || [],
     });
     if ("error" in parsed) {
       result.errors.push(`Fiber Records row ${index + 2}: ${parsed.error}`);
@@ -613,7 +653,8 @@ export async function importSpreadsheet(filename: string, bytes: Uint8Array): Pr
           || !sameValue(current.term_rack, tied.term_rack)
           || !sameValue(current.term_panel, tied.term_panel)
           || !sameValue(current.term_patch, tied.term_patch)
-          || !sameValue(current.term_sheath_fiber_number, tied.term_sheath_fiber_number);
+          || !sameValue(current.term_sheath_fiber_number, tied.term_sheath_fiber_number)
+          || JSON.stringify(current.path_hops ?? []) !== JSON.stringify(tied.path_hops ?? []);
         if (!changed) {
           result.unchanged += 1;
           continue;
@@ -687,6 +728,8 @@ const FIBER_EXPORT_HEADERS = [
   "term_panel",
   "term_patch",
   "term_sheath_fiber_number",
+  "path_hops",
+  "path_label",
   "notes",
 ];
 
@@ -717,7 +760,7 @@ export function excelTemplateSheets(): SheetTable[] {
       name: "Fiber Records",
       rows: [
         FIBER_EXPORT_HEADERS,
-        ["", "CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "", "", "", "", "Delete this example row"],
+        ["", "CKT-900", "Example customer", "SMF OS2", "LC/UPC", "Spare", "Example Cabinet", "A1", "P1", "1", "", "", "", "", "", "", "", "", "[]", "CKT-900", "Delete this example row"],
       ],
     },
   ];

@@ -1,5 +1,5 @@
-import { asInt, badRequest, guard, json, notFound } from "@/lib/guard";
-import { deletePanelTie, getPanelTie, updatePanelTie, validatePanelTie } from "@/lib/queries";
+import { asInt, asText, badRequest, guard, json, notFound } from "@/lib/guard";
+import { deletePanelTie, getPanelTie, joinTiedPathLabels, panelTieLabelConflict, updatePanelTie, validatePanelTie } from "@/lib/queries";
 import { parsePanelTieBody, readJson } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -27,9 +27,13 @@ export async function PATCH(request: Request, context: Ctx) {
   if ("error" in parsed) return badRequest(parsed.error ?? "Invalid panel tie");
   const problem = await validatePanelTie(parsed.value, id);
   if (problem) return badRequest(problem);
+  const keepLabel = asText(body.keep_label, 80) || undefined;
+  const labels = await panelTieLabelConflict(parsed.value);
+  if (labels && !keepLabel) return json({ conflict: true, labels });
   try {
     const updated = await updatePanelTie(id, parsed.value);
     if (!updated) return notFound("Panel tie not found");
+    await joinTiedPathLabels(parsed.value, keepLabel);
     return json(updated);
   } catch {
     return badRequest("Could not update the panel tie");

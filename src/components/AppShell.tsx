@@ -10,6 +10,8 @@ import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
 import { panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { jumperForPort } from "@/lib/pathTrace";
+import { PortPathCard } from "@/components/PortPathCard";
 import { formatFiberCounts } from "@/lib/fiberCounts";
 import { PathDistanceReadout } from "@/components/PathDistance";
 import type { MapLayer, MapMode } from "@/components/MapCanvas";
@@ -73,6 +75,18 @@ const defaultPlantLayers: Record<PlantLayer, boolean> = {
   buildings: true,
 };
 
+function fiberPathLabel(fiber: FiberView, locations: Location[]): string {
+  const hops = (fiber.path_hops ?? []).map((hop) => {
+    const name = locations.find((location) => location.id === hop.location_id)?.name ?? "Location";
+    return `${name} · Rack ${hop.rack} · Panel ${hop.panel} · Pos ${hop.patch}`;
+  });
+  const start = `${fiber.origin_location_name} · Rack ${fiber.origin_rack} · Panel ${fiber.origin_panel} · Pos ${fiber.origin_patch}`;
+  const end = fiber.term_location_name
+    ? `${fiber.term_location_name} · Rack ${fiber.term_rack || "—"} · Panel ${fiber.term_panel || "—"} · Pos ${fiber.term_patch || "—"}`
+    : "Dark / open";
+  return [start, ...hops, end].join(" → ");
+}
+
 function matchesFilters(
   fiber: FiberView,
   filters: FiberFilters,
@@ -90,6 +104,7 @@ function matchesFilters(
     );
     const hay = [
       fiber.circuit_id,
+      fiber.path_label,
       fiber.customer_id,
       fiber.origin_location_name,
       fiber.term_location_name,
@@ -127,12 +142,16 @@ function matchesFilters(
   }
   if (filters.patch) {
     const patch = filters.patch.toLowerCase();
-    if (fiber.origin_patch.toLowerCase() !== patch && (fiber.term_patch ?? "").toLowerCase() !== patch) return false;
+    if (
+      fiber.origin_patch.toLowerCase() !== patch &&
+      (fiber.term_patch ?? "").toLowerCase() !== patch &&
+      !(fiber.path_hops ?? []).some((hop) => hop.patch.toLowerCase() === patch)
+    ) return false;
   }
   if (filters.sheathId && String(fiber.sheath_id ?? "") !== filters.sheathId) return false;
   if (filters.fiberNumber && String(fiber.sheath_fiber_number ?? "") !== filters.fiberNumber) return false;
   if (filters.status && fiber.status !== filters.status) return false;
-  if (filters.circuit && !fiber.circuit_id.toLowerCase().includes(filters.circuit.toLowerCase())) return false;
+  if (filters.circuit && !`${fiber.circuit_id} ${fiber.path_label}`.toLowerCase().includes(filters.circuit.toLowerCase())) return false;
   return true;
 }
 
@@ -193,7 +212,11 @@ export function AppShell() {
     message: string;
     confirmLabel: string;
     run: () => Promise<void>;
+    destructive: boolean;
   } | null>(null);
+  const [confirmStep, setConfirmStep] = useState<1 | 2>(1);
+  const [deleteCode, setDeleteCode] = useState("");
+  const [confirmError, setConfirmError] = useState("");
   const [confirmBusy, setConfirmBusy] = useState(false);
 
   const reload = useCallback(async () => {
@@ -265,6 +288,19 @@ export function AppShell() {
   const patchPanels = useMemo(() => data?.panels ?? [], [data]);
   const panelTies = useMemo(() => data?.panelTies ?? [], [data]);
   const panelPortFibers = useMemo(() => data?.panelPortFibers ?? [], [data]);
+  const portJumpers = useMemo(() => data?.portJumpers ?? [], [data]);
+  const [jumperForm, setJumperForm] = useState<{
+    a_panel_id: number;
+    a_port: number;
+    b_panel_id: string;
+    b_port: string;
+    connector_type: string;
+    length_feet: string;
+    notes: string;
+    id?: number;
+  } | null>(null);
+  const [labelChoice, setLabelChoice] = useState<{ labels: string[]; save: (label: string) => Promise<void> } | null>(null);
+  const [highlightSheathIds, setHighlightSheathIds] = useState<number[]>([]);
   const splitters = useMemo(() => data?.splitters ?? [], [data]);
   const filtered = useMemo(
     () => fibers.filter((fiber) => matchesFilters(fiber, filters, locations, splitters)),
@@ -328,6 +364,9 @@ export function AppShell() {
     for (const fiber of fibers) {
       if (fiber.origin_location_id === id && (!panelRack || fiber.origin_rack === panelRack)) values.add(fiber.origin_panel);
       if (fiber.term_location_id === id && fiber.term_rack === panelRack && fiber.term_panel) values.add(fiber.term_panel);
+      for (const hop of fiber.path_hops ?? []) {
+        if (hop.location_id === id && (!panelRack || hop.rack === panelRack)) values.add(hop.panel);
+      }
     }
     for (const panel of patchPanels) {
       if (panel.location_id === id && panel.rack === panelRack) values.add(panel.panel);
@@ -349,6 +388,11 @@ export function AppShell() {
         fiber.term_patch
       ) {
         occupied.set(padPort(fiber.term_patch), fiber);
+      }
+      for (const hop of fiber.path_hops ?? []) {
+        if (hop.location_id === id && hop.rack === panelRack && hop.panel === panelPanel) {
+          occupied.set(padPort(hop.patch), fiber);
+        }
       }
     }
     const configured = patchPanels.find(
@@ -434,14 +478,21 @@ export function AppShell() {
     await reload();
   }
 
-  async function savePanelTie(value: Record<string, unknown>) {
+  async function savePanelTie(value: Record<string, unknown>, keepLabel?: string) {
     const editing = panelTieForm && "id" in panelTieForm && panelTieForm.id;
-    if (editing) {
-      await api(`/api/panel-ties/${editing}`, { method: "PATCH", body: JSON.stringify(value) });
-    } else {
-      await api("/api/panel-ties", { method: "POST", body: JSON.stringify(value) });
+    const result = await api<{ conflict?: boolean; labels?: string[] }>(
+      editing ? `/api/panel-ties/${editing}` : "/api/panel-ties",
+      { method: editing ? "PATCH" : "POST", body: JSON.stringify({ ...value, keep_label: keepLabel }) },
+    );
+    if (result.conflict && result.labels) {
+      setLabelChoice({
+        labels: result.labels,
+        save: async (label) => { await savePanelTie(value, label); },
+      });
+      return;
     }
     setPanelTieForm(null);
+    setLabelChoice(null);
     await reload();
   }
 
@@ -564,16 +615,35 @@ export function AppShell() {
     if (sheath) setEditRoute(sheath.route);
   }
 
-  function askConfirm(title: string, message: string, confirmLabel: string, run: () => Promise<void>) {
-    setConfirmAction({ title, message, confirmLabel, run });
+  function askDelete(title: string, message: string, confirmLabel: string, run: () => Promise<void>) {
+    askConfirm(title, message, confirmLabel, run, true);
+  }
+
+  function askConfirm(title: string, message: string, confirmLabel: string, run: () => Promise<void>, destructive = false) {
+    setConfirmStep(1);
+    setDeleteCode("");
+    setConfirmError("");
+    setConfirmAction({ title, message, confirmLabel, run, destructive });
   }
 
   async function runConfirm() {
     if (!confirmAction) return;
+    if (confirmAction.destructive && confirmStep === 1) {
+      setConfirmStep(2);
+      setConfirmError("");
+      return;
+    }
+    if (confirmAction.destructive && deleteCode.trim() !== "3827") {
+      setConfirmError("Enter code 3827 to delete.");
+      return;
+    }
     setConfirmBusy(true);
     try {
       await confirmAction.run();
       setConfirmAction(null);
+      setConfirmStep(1);
+      setDeleteCode("");
+      setConfirmError("");
     } catch (err) {
       setNoticeKind("error");
       setNotice(err instanceof Error ? err.message : "The action failed");
@@ -702,7 +772,7 @@ export function AppShell() {
               <button
                 className="btn danger"
                 onClick={() =>
-                  askConfirm(
+                  askDelete(
                     "Clear sample data?",
                     "This deletes the sample Harborview locations, poles, sheaths, panels, PON splitters, and fiber records. Records you added yourself stay in place.",
                     "Clear sample data",
@@ -754,6 +824,7 @@ export function AppShell() {
               selectedLocation={selectedLocation}
               selectedPoleId={selectedPoleId}
               selectedSheathId={selectedSheathId}
+              highlightSheathIds={highlightSheathIds}
               selectedFiber={selectedFiber}
               draftRoute={draftRoute}
               editRoute={editRoute}
@@ -890,7 +961,7 @@ export function AppShell() {
               </label>
               {selectedFiber && (
                 <div className="card" style={{ marginBottom: 12 }}>
-                  <h3>{selectedFiber.circuit_id || "Selected fiber"}</h3>
+                  <h3>{selectedFiber.path_label || selectedFiber.circuit_id || "Selected fiber"}</h3>
                   <div className="muted">
                     {selectedFiber.origin_location_name} {selectedFiber.origin_rack}/{selectedFiber.origin_panel}/{selectedFiber.origin_patch}
                     {" → "}
@@ -960,7 +1031,7 @@ export function AppShell() {
                     <button
                       className="btn danger"
                       onClick={async () => {
-                        askConfirm(
+                        askDelete(
                           `Delete pole ${selectedPole.pole_number}?`,
                           "This removes the pole from the plant map.",
                           "Delete pole",
@@ -1008,6 +1079,16 @@ export function AppShell() {
                     fibers={fibers}
                     panelTies={panelTies}
                     panelPortFibers={panelPortFibers}
+                    portJumpers={portJumpers}
+                    onAddJumper={(panel) => setJumperForm({
+                      a_panel_id: panel.id,
+                      a_port: 1,
+                      b_panel_id: "",
+                      b_port: "",
+                      connector_type: panel.connector_type || "LC/UPC",
+                      length_feet: "",
+                      notes: "",
+                    })}
                     onOpenPanel={openPanelMatrix}
                     onAddPanel={() => setPanelForm({
                       location_id: selectedLocation.id,
@@ -1030,7 +1111,7 @@ export function AppShell() {
                       );
                     }}
                     onDeleteTie={(tie) => {
-                      askConfirm(
+                      askDelete(
                         "Delete this panel tie?",
                         "Fiber records already assigned to those ports stay in place.",
                         "Delete panel tie",
@@ -1049,7 +1130,7 @@ export function AppShell() {
                     <button
                       className="btn danger"
                       onClick={async () => {
-                        askConfirm(
+                        askDelete(
                           "Delete this location?",
                           selectedLocation.is_sample
                             ? "Sample fiber records, panels, and PON splitters at this site will also be removed. Records you added yourself stay in place."
@@ -1095,7 +1176,7 @@ export function AppShell() {
                     {filtered.map((fiber) => (
                       <tr key={fiber.id} className={fiber.id === selectedFiberId ? "selected" : ""} onClick={() => selectFiber(fiber)}>
                         <td>
-                          <div>{fiber.circuit_id || "Untitled"}</div>
+                          <div>{fiber.path_label || fiber.circuit_id || "Untitled"}</div>
                           <span className={`status ${fiber.status}`}>{fiber.status}</span>
                         </td>
                         <td>
@@ -1177,12 +1258,8 @@ export function AppShell() {
           {importMessage && <p className="ok">{importMessage}</p>}
           {selectedFiber && (
             <div className="card" style={{ marginBottom: 12 }}>
-              <h3>{selectedFiber.circuit_id || "Selected fiber"}</h3>
-              <div className="muted">
-                {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel} · Pos {selectedFiber.origin_patch}
-                {" → "}
-                {selectedFiber.term_location_name || "Dark / open"}
-              </div>
+              <h3>{selectedFiber.path_label || selectedFiber.circuit_id || "Selected fiber"}</h3>
+              <div className="muted">{fiberPathLabel(selectedFiber, locations)}</div>
               {tieForFiber(panelTies, patchPanels, selectedFiber) && (
                 <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
               )}
@@ -1239,13 +1316,16 @@ export function AppShell() {
                 {filtered.map((fiber) => (
                   <tr key={fiber.id} className={fiber.id === selectedFiberId ? "selected" : ""} onClick={() => setSelectedFiberId(fiber.id)}>
                     <td>
-                      <div>{fiber.circuit_id || "—"}</div>
+                      <div>{fiber.path_label || fiber.circuit_id || "—"}</div>
                       <div className="muted">{fiber.customer_id || "No customer"} · {fiber.fiber_type} · {fiber.connector_type}</div>
                     </td>
                     <td><span className={`status ${fiber.status}`}>{fiber.status}</span></td>
                     <td>
                       <div>{fiber.origin_location_name}</div>
                       <div className="muted">Rack {fiber.origin_rack} · Panel {fiber.origin_panel} · Pos {fiber.origin_patch}</div>
+                      {(fiber.path_hops ?? []).length > 0 && (
+                        <div className="muted">{fiberPathLabel(fiber, locations)}</div>
+                      )}
                     </td>
                     <td>
                       <div>{fiber.cable_id || "No sheath"}</div>
@@ -1269,7 +1349,7 @@ export function AppShell() {
                         <button
                           className="btn danger"
                           onClick={async () => {
-                            askConfirm(
+                            askDelete(
                               "Delete this fiber record?",
                               fiber.circuit_id ? `Circuit ${fiber.circuit_id} will be removed.` : "This fiber record will be removed.",
                               "Delete record",
@@ -1323,7 +1403,7 @@ export function AppShell() {
                 <button
                   className="btn danger"
                   onClick={() =>
-                    askConfirm(
+                    askDelete(
                       `Delete panel ${selectedPanel.rack}/${selectedPanel.panel}?`,
                       "This removes the patch panel record. Fiber assignments on those ports stay in place.",
                       "Delete panel",
@@ -1395,37 +1475,69 @@ export function AppShell() {
           </div>
           {panelLocationId && panelRack && panelPanel ? (
             <>
-              {selectedFiber && selectedPort && (
-                <div className="card" style={{ marginBottom: 12 }}>
-                  <h3>Port {selectedPort} · {selectedFiber.circuit_id || "Assigned fiber"}</h3>
-                  <div className="muted">
-                    {selectedFiber.origin_location_name} · Rack {selectedFiber.origin_rack} · Panel {selectedFiber.origin_panel} · Pos {selectedFiber.origin_patch}
-                    {" → "}
-                    {selectedFiber.term_location_name
-                      ? `${selectedFiber.term_location_name} · Rack ${selectedFiber.term_rack || "—"} · Panel ${selectedFiber.term_panel || "—"} · Pos ${selectedFiber.term_patch || "—"}`
-                      : "Dark / open"}
-                  </div>
-                  <div className="muted">
-                    Sheath {selectedFiber.cable_id || "none"} · Fiber {selectedFiber.sheath_fiber_number ?? "—"} · {selectedFiber.status}
-                  </div>
-                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
-                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
+              {selectedPort && selectedPanel && (
+                <PortPathCard
+                  key={`${selectedPanel.id}-${selectedPort}`}
+                  panel={selectedPanel}
+                  port={selectedPort}
+                  fiber={selectedFiber}
+                  panels={patchPanels}
+                  fibers={fibers}
+                  ties={panelTies}
+                  jumpers={portJumpers}
+                  sheaths={sheaths}
+                  locations={locations}
+                  onEditFiber={() => selectedFiber && setFiberForm(selectedFiber)}
+                  onAddJumper={() => setJumperForm({
+                    a_panel_id: selectedPanel.id,
+                    a_port: Number(selectedPort),
+                    b_panel_id: "",
+                    b_port: "",
+                    connector_type: selectedPanel.connector_type || "LC/UPC",
+                    length_feet: "",
+                    notes: "",
+                  })}
+                  onEditJumper={(jumper) => setJumperForm({
+                    id: jumper.id,
+                    a_panel_id: jumper.a_panel_id,
+                    a_port: jumper.a_port,
+                    b_panel_id: String(jumper.b_panel_id),
+                    b_port: String(jumper.b_port),
+                    connector_type: jumper.connector_type,
+                    length_feet: jumper.length_feet == null ? "" : String(jumper.length_feet),
+                    notes: jumper.notes,
+                  })}
+                  onDeleteJumper={(jumper) => askDelete(
+                    "Delete this jumper?",
+                    "The two ports will no longer be tied together.",
+                    "Delete jumper",
+                    async () => {
+                      await api(`/api/port-jumpers/${jumper.id}`, { method: "DELETE" });
+                      await reload();
+                      setNoticeKind("ok");
+                      setNotice("Deleted the jumper.");
+                    },
                   )}
-                  <PathDistanceReadout
-                    route={sheathForFiber(selectedFiber)?.route}
-                    cableId={selectedFiber.cable_id}
-                    missingLabel={
-                      selectedFiber.sheath_id
-                        ? "This port's sheath has no mapped route yet. Draw the path on the map to calculate distance."
-                        : "This port has no sheath assigned, so there is no mapped path to measure."
-                    }
-                    onViewPath={() => viewPathOnMap(selectedFiber)}
-                    onDrawPath={() => drawPathOnMap(sheathForFiber(selectedFiber))}
-                  />
-                  <div className="row-actions">
-                    <button className="btn" onClick={() => setFiberForm(selectedFiber)}>Edit record</button>
-                  </div>
-                </div>
+                  onOpenPort={(panel, port) => {
+                    openPanelMatrix(panel);
+                    setSelectedPort(padPort(String(port)));
+                    const fiber = fibers.find((item) =>
+                      (item.origin_location_id === panel.location_id && item.origin_rack === panel.rack && item.origin_panel === panel.panel && padPort(item.origin_patch) === padPort(String(port))) ||
+                      (item.term_location_id === panel.location_id && item.term_rack === panel.rack && item.term_panel === panel.panel && item.term_patch && padPort(item.term_patch) === padPort(String(port))),
+                    );
+                    setSelectedFiberId(fiber?.id ?? null);
+                  }}
+                  onSaveLabel={async (pathId, label) => {
+                    await api(`/api/paths/${pathId}`, { method: "PATCH", body: JSON.stringify({ label }) });
+                    await reload();
+                    setNoticeKind("ok");
+                    setNotice(`Path label ${label} is now the same on every port along this path.`);
+                  }}
+                  onViewPath={(trace) => {
+                    setHighlightSheathIds(trace.sheathIds);
+                    viewPathOnMap(selectedFiber, sheaths.find((sheath) => sheath.id === trace.sheathIds[0]) ?? null);
+                  }}
+                />
               )}
               <div className="port-grid">
                 {ports.map((port) => (
@@ -1433,12 +1545,12 @@ export function AppShell() {
                     key={port.pos}
                     className={`port ${port.fiber ? "occupied" : ""} ${port.fiber?.status === "Fault" ? "fault" : ""} ${port.fiber?.status === "Reserved" ? "reserved" : ""} ${selectedPort === port.pos ? "selected" : ""}`}
                     onClick={() => {
+                      setSelectedPort(port.pos);
                       if (port.fiber) {
-                        setSelectedPort(port.pos);
                         setSelectedFiberId(port.fiber.id);
                         setSelectedSheathId(port.fiber.sheath_id);
                       } else {
-                        setSelectedPort(null);
+                        setSelectedFiberId(null);
                         setFiberForm({
                           origin_location_id: Number(panelLocationId),
                           origin_rack: panelRack,
@@ -1469,7 +1581,14 @@ export function AppShell() {
                         <div className="meta">F# —</div>
                       );
                     })()}
-                    <div className="meta">{port.fiber ? `${port.fiber.circuit_id || "Assigned"} · ${port.fiber.status}` : "Spare"}</div>
+                    <div className="meta">{port.fiber ? `${port.fiber.path_label || port.fiber.circuit_id || "Assigned"} · ${port.fiber.status}` : "Spare"}</div>
+                    {selectedPanel && jumperForPort(portJumpers, selectedPanel.id, Number(port.pos)) && (
+                      <div className="meta">
+                        Jumpered{jumperForPort(portJumpers, selectedPanel.id, Number(port.pos))?.path_label
+                          ? ` · ${jumperForPort(portJumpers, selectedPanel.id, Number(port.pos))?.path_label}`
+                          : ""}
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -1520,7 +1639,7 @@ export function AppShell() {
                         <button
                           className="btn danger"
                           onClick={() =>
-                            askConfirm(
+                            askDelete(
                               `Delete panel ${panel.rack}/${panel.panel}?`,
                               "This removes the patch panel record. Fiber assignments on those ports stay in place.",
                               "Delete panel",
@@ -1582,7 +1701,7 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      askConfirm(
+                      askDelete(
                         `Delete pole ${pole.pole_number}?`,
                         "This removes the pole from the plant map.",
                         "Delete pole",
@@ -1635,7 +1754,7 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      askConfirm(
+                      askDelete(
                         "Delete this location?",
                         location.is_sample
                           ? "This deletes the sample location and its related sample records."
@@ -1690,7 +1809,7 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={() =>
-                      askConfirm(
+                      askDelete(
                         `Delete ${splitter.splitter_id}?`,
                         "This removes the PON splitter record.",
                         "Delete PON splitter",
@@ -1742,7 +1861,7 @@ export function AppShell() {
                   <button
                     className="btn danger"
                     onClick={async () => {
-                      askConfirm(
+                      askDelete(
                         "Delete this sheath?",
                         "Fiber records keep their other details.",
                         "Delete sheath",
@@ -1772,6 +1891,22 @@ export function AppShell() {
           initial={poleForm}
           onCancel={() => setPoleForm(null)}
           onSave={savePole}
+          onDelete={() => {
+            const pole = poleForm;
+            if (!pole.id) return;
+            setPoleForm(null);
+            askDelete(
+              `Delete pole ${pole.pole_number}?`,
+              "This removes the pole from the plant map.",
+              "Delete pole",
+              async () => {
+                await api(`/api/poles/${pole.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice(`Deleted pole ${pole.pole_number}.`);
+              },
+            );
+          }}
           onPlaceOnMap={(draft) => {
             setPoleForm(null);
             setPoleFormDraft(draft);
@@ -1786,6 +1921,24 @@ export function AppShell() {
           poles={poles}
           onCancel={() => setLocationForm(null)}
           onSave={saveLocation}
+          onDelete={() => {
+            const location = locationForm;
+            if (!location.id) return;
+            setLocationForm(null);
+            askDelete(
+              "Delete this location?",
+              location.is_sample
+                ? "This deletes the sample location and its related sample records."
+                : "Fiber records at this site must be reassigned or deleted first.",
+              "Delete location",
+              async () => {
+                await api(`/api/locations/${location.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice(`Deleted ${location.name}.`);
+              },
+            );
+          }}
           onPlaceOnMap={(draft) => {
             setLocationForm(null);
             setLocationFormDraft(draft);
@@ -1804,10 +1957,47 @@ export function AppShell() {
           poles={poles}
           onCancel={() => setSheathForm(null)}
           onSave={saveSheath}
+          onDelete={() => {
+            const sheath = sheathForm;
+            if (!sheath.id) return;
+            setSheathForm(null);
+            askDelete(
+              "Delete this sheath?",
+              "Fiber records keep their other details.",
+              "Delete sheath",
+              async () => {
+                await api(`/api/sheaths/${sheath.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice(`Deleted sheath ${sheath.cable_id}.`);
+              },
+            );
+          }}
         />
       )}
       {panelForm && (
-        <PanelForm initial={panelForm} locations={locations} onCancel={() => setPanelForm(null)} onSave={savePanel} />
+        <PanelForm
+          initial={panelForm}
+          locations={locations}
+          onCancel={() => setPanelForm(null)}
+          onSave={savePanel}
+          onDelete={() => {
+            const panel = panelForm;
+            if (!panel.id) return;
+            setPanelForm(null);
+            askDelete(
+              `Delete panel ${panel.rack}/${panel.panel}?`,
+              "This removes the patch panel record. Fiber assignments on those ports stay in place.",
+              "Delete panel",
+              async () => {
+                await api(`/api/panels/${panel.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice(`Deleted panel ${panel.rack}/${panel.panel}.`);
+              },
+            );
+          }}
+        />
       )}
       {splitterForm && (
         <SplitterForm
@@ -1816,6 +2006,22 @@ export function AppShell() {
           sheaths={sheaths}
           onCancel={() => setSplitterForm(null)}
           onSave={saveSplitter}
+          onDelete={() => {
+            const splitter = splitterForm;
+            if (!splitter.id) return;
+            setSplitterForm(null);
+            askDelete(
+              `Delete ${splitter.splitter_id}?`,
+              "This removes the PON splitter record.",
+              "Delete PON splitter",
+              async () => {
+                await api(`/api/splitters/${splitter.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice(`Deleted ${splitter.splitter_id}.`);
+              },
+            );
+          }}
         />
       )}
       {fiberForm && (
@@ -1829,6 +2035,22 @@ export function AppShell() {
           panelPortFibers={panelPortFibers}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
+          onDelete={() => {
+            const fiber = fiberForm;
+            if (!("id" in fiber) || !fiber.id) return;
+            setFiberForm(null);
+            askDelete(
+              "Delete this fiber record?",
+              fiber.circuit_id ? `Circuit ${fiber.circuit_id} will be removed.` : "This fiber record will be removed.",
+              "Delete record",
+              async () => {
+                await api(`/api/fibers/${fiber.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice("Deleted the fiber record.");
+              },
+            );
+          }}
         />
       )}
       {panelFiberBatch && (
@@ -1855,6 +2077,22 @@ export function AppShell() {
           sheaths={sheaths}
           onCancel={() => setPanelTieForm(null)}
           onSave={savePanelTie}
+          onDelete={() => {
+            const tie = panelTieForm;
+            if (!("id" in tie) || !tie.id) return;
+            setPanelTieForm(null);
+            askDelete(
+              "Delete this panel tie?",
+              "Fiber records already assigned to those ports stay in place.",
+              "Delete panel tie",
+              async () => {
+                await api(`/api/panel-ties/${tie.id}`, { method: "DELETE" });
+                await reload();
+                setNoticeKind("ok");
+                setNotice("Deleted the panel tie.");
+              },
+            );
+          }}
         />
       )}
       {locationScreenOpen && selectedLocation && (
@@ -1880,6 +2118,16 @@ export function AppShell() {
             fibers={fibers}
             panelTies={panelTies}
             panelPortFibers={panelPortFibers}
+            portJumpers={portJumpers}
+            onAddJumper={(panel) => setJumperForm({
+              a_panel_id: panel.id,
+              a_port: 1,
+              b_panel_id: "",
+              b_port: "",
+              connector_type: panel.connector_type || "LC/UPC",
+              length_feet: "",
+              notes: "",
+            })}
             onOpenPanel={openPanelMatrix}
             onAddPanel={() => setPanelForm({
               location_id: selectedLocation.id,
@@ -1902,7 +2150,7 @@ export function AppShell() {
               );
             }}
             onDeleteTie={(tie) => {
-              askConfirm(
+              askDelete(
                 "Delete this panel tie?",
                 "Fiber records already assigned to those ports stay in place.",
                 "Delete panel tie",
@@ -1917,16 +2165,140 @@ export function AppShell() {
           />
         </div>
       )}
+      {jumperForm && (
+        <div className="modal-backdrop">
+          <form
+            className="modal"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const payload = {
+                a_panel_id: jumperForm.a_panel_id,
+                a_port: jumperForm.a_port,
+                b_panel_id: Number(jumperForm.b_panel_id),
+                b_port: Number(jumperForm.b_port),
+                connector_type: jumperForm.connector_type,
+                length_feet: jumperForm.length_feet,
+                notes: jumperForm.notes,
+              };
+              const save = async (keepLabel?: string, replace = false) => {
+                const result = await api<{ conflict?: boolean; labels?: string[] }>(
+                  jumperForm.id ? `/api/port-jumpers/${jumperForm.id}` : "/api/port-jumpers",
+                  { method: jumperForm.id ? "PATCH" : "POST", body: JSON.stringify({ ...payload, keep_label: keepLabel, replace }) },
+                );
+                if (result.conflict && result.labels) {
+                  setLabelChoice({
+                    labels: result.labels,
+                    save: async (label) => {
+                      await save(label, replace);
+                    },
+                  });
+                  return;
+                }
+                setJumperForm(null);
+                setLabelChoice(null);
+                await reload();
+                setNoticeKind("ok");
+                setNotice("Saved the jumper. The path label is the same on every port along the path.");
+              };
+              try {
+                await save();
+              } catch (err) {
+                const message = err instanceof Error ? err.message : "Could not save the jumper";
+                if (message.includes("already jumpered")) {
+                  askConfirm(
+                    "Replace the existing jumper?",
+                    message,
+                    "Replace jumper",
+                    async () => { await save(undefined, true); },
+                  );
+                  return;
+                }
+                setNoticeKind("error");
+                setNotice(message);
+              }
+            }}
+          >
+            <h2>{jumperForm.id ? "Edit jumper" : "Tie to another port here"}</h2>
+            <p className="muted">Pick a second port at this same location, on this panel or another panel.</p>
+            <div className="form-grid">
+              <label className="field">Port on this panel
+                <input
+                  value={String(jumperForm.a_port)}
+                  onChange={(event) => setJumperForm({ ...jumperForm, a_port: Number(event.target.value) })}
+                />
+              </label>
+              <label className="field">Other panel
+                <select value={jumperForm.b_panel_id} onChange={(event) => setJumperForm({ ...jumperForm, b_panel_id: event.target.value })} required>
+                  <option value="">Select panel</option>
+                  {patchPanels
+                    .filter((panel) => panel.location_id === patchPanels.find((item) => item.id === jumperForm.a_panel_id)?.location_id)
+                    .map((panel) => <option key={panel.id} value={panel.id}>{panel.rack} / {panel.panel}</option>)}
+                </select>
+              </label>
+              <label className="field">Other port
+                <input value={jumperForm.b_port} onChange={(event) => setJumperForm({ ...jumperForm, b_port: event.target.value })} required />
+              </label>
+              <label className="field">Jumper type
+                <input value={jumperForm.connector_type} onChange={(event) => setJumperForm({ ...jumperForm, connector_type: event.target.value })} />
+              </label>
+              <label className="field">Jumper length (feet)
+                <input value={jumperForm.length_feet} onChange={(event) => setJumperForm({ ...jumperForm, length_feet: event.target.value })} />
+              </label>
+              <label className="field" style={{ gridColumn: "1 / -1" }}>Notes
+                <textarea value={jumperForm.notes} onChange={(event) => setJumperForm({ ...jumperForm, notes: event.target.value })} />
+              </label>
+            </div>
+            <div className="modal-actions">
+              <button className="btn primary" type="submit">Save jumper</button>
+              <button className="btn" type="button" onClick={() => setJumperForm(null)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {labelChoice && (
+        <div className="modal-backdrop">
+          <div className="modal confirm-modal" role="dialog" aria-modal="true">
+            <h2>Which path label should stay?</h2>
+            <p>These ports already have different labels. The label you keep will be used on every port along the joined path.</p>
+            <div className="modal-actions">
+              {labelChoice.labels.map((label) => (
+                <button key={label} className="btn primary" type="button" onClick={() => void labelChoice.save(label)}>
+                  Keep {label}
+                </button>
+              ))}
+              <button className="btn" type="button" onClick={() => setLabelChoice(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {confirmAction && (
         <div className="modal-backdrop">
           <div className="modal confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
-            <h2 id="confirm-title">{confirmAction.title}</h2>
-            <p>{confirmAction.message}</p>
+            <h2 id="confirm-title">{confirmAction.destructive && confirmStep === 2 ? "Confirm delete again" : confirmAction.title}</h2>
+            <p>{confirmAction.destructive && confirmStep === 2 ? "This is the second confirmation. Enter code 3827 to delete." : confirmAction.message}</p>
+            {confirmAction.destructive && confirmStep === 2 && (
+              <label className="field">
+                Delete code
+                <input
+                  value={deleteCode}
+                  onChange={(event) => setDeleteCode(event.target.value)}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="3827"
+                />
+              </label>
+            )}
+            {confirmError && <p className="error">{confirmError}</p>}
             <div className="modal-actions">
-              <button className="btn danger" type="button" disabled={confirmBusy} onClick={() => void runConfirm()}>
-                {confirmBusy ? "Working…" : confirmAction.confirmLabel}
+              <button
+                className="btn danger"
+                type="button"
+                disabled={confirmBusy || (confirmAction.destructive && confirmStep === 2 && deleteCode.trim() !== "3827")}
+                onClick={() => void runConfirm()}
+              >
+                {confirmBusy ? "Working…" : confirmAction.destructive && confirmStep === 1 ? "Continue" : confirmAction.confirmLabel}
               </button>
-              <button className="btn" type="button" disabled={confirmBusy} onClick={() => setConfirmAction(null)}>
+              <button className="btn" type="button" disabled={confirmBusy} onClick={() => { setConfirmAction(null); setConfirmStep(1); setDeleteCode(""); setConfirmError(""); }}>
                 Cancel
               </button>
             </div>

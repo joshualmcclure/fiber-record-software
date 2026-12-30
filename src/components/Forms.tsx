@@ -319,11 +319,13 @@ export function PoleForm({
   initial,
   onCancel,
   onSave,
+  onDelete,
   onPlaceOnMap,
 }: {
   initial?: Partial<Pole> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
   onPlaceOnMap?: (draft: Partial<Pole>) => void;
 }) {
   const [form, setForm] = useState({
@@ -395,6 +397,7 @@ export function PoleForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save pole"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete pole</button>}
         </div>
       </form>
     </div>
@@ -406,12 +409,14 @@ export function LocationForm({
   poles,
   onCancel,
   onSave,
+  onDelete,
   onPlaceOnMap,
 }: {
   initial?: Partial<Location> | null;
   poles: Pole[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
   onPlaceOnMap?: (draft: Partial<Location>) => void;
 }) {
   const [form, setForm] = useState({
@@ -563,6 +568,7 @@ export function LocationForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save location"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete location</button>}
         </div>
       </form>
     </div>
@@ -577,6 +583,7 @@ export function SheathForm({
   poles,
   onCancel,
   onSave,
+  onDelete,
 }: {
   initial?: Partial<Sheath> | null;
   locations: Location[];
@@ -585,6 +592,7 @@ export function SheathForm({
   poles: Pole[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const [form, setForm] = useState({
     cable_id: initial?.cable_id ?? "",
@@ -672,6 +680,7 @@ export function SheathForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save sheath"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete sheath</button>}
         </div>
       </form>
     </div>
@@ -734,11 +743,13 @@ export function PanelForm({
   locations,
   onCancel,
   onSave,
+  onDelete,
 }: {
   initial?: Partial<PatchPanel> | null;
   locations: Location[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const [form, setForm] = useState({
     location_id: initial?.location_id?.toString() ?? "",
@@ -809,6 +820,7 @@ export function PanelForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save panel"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete panel</button>}
         </div>
       </form>
     </div>
@@ -821,12 +833,14 @@ export function SplitterForm({
   sheaths,
   onCancel,
   onSave,
+  onDelete,
 }: {
   initial?: Partial<Splitter> | null;
   locations: Location[];
   sheaths: Sheath[];
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const [form, setForm] = useState({
     splitter_id: initial?.splitter_id ?? "",
@@ -996,6 +1010,7 @@ export function SplitterForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save PON splitter"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete PON splitter</button>}
         </div>
       </form>
     </div>
@@ -1061,6 +1076,7 @@ export function FiberForm({
   preset,
   onCancel,
   onSave,
+  onDelete,
 }: {
   initial?: FiberView | null;
   locations: Location[];
@@ -1071,6 +1087,7 @@ export function FiberForm({
   preset?: Partial<FiberView> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const seed = initial ?? preset ?? {};
   const [form, setForm] = useState(() => withTiedFarEnd({
@@ -1091,6 +1108,12 @@ export function FiberForm({
     term_panel: seed.term_panel ?? "",
     term_patch: seed.term_patch ?? "",
     term_sheath_fiber_number: seed.term_sheath_fiber_number?.toString() ?? "",
+    path_hops: (seed.path_hops ?? []).map((hop) => ({
+      location_id: String(hop.location_id),
+      rack: hop.rack,
+      panel: hop.panel,
+      patch: hop.patch,
+    })),
   }, panels, panelTies, panelPortFibers));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -1132,6 +1155,14 @@ export function FiberForm({
               sheath_fiber_number: form.sheath_fiber_number ? Number(form.sheath_fiber_number) : null,
               term_location_id: form.term_location_id ? Number(form.term_location_id) : null,
               term_sheath_fiber_number: form.term_sheath_fiber_number ? Number(form.term_sheath_fiber_number) : null,
+              path_hops: form.path_hops
+                .filter((hop) => hop.location_id && hop.rack && hop.panel && hop.patch)
+                .map((hop) => ({
+                  location_id: Number(hop.location_id),
+                  rack: hop.rack,
+                  panel: hop.panel,
+                  patch: hop.patch,
+                })),
             });
           } catch (err) {
             setError(err instanceof Error ? err.message : "Could not save fiber record");
@@ -1142,7 +1173,7 @@ export function FiberForm({
       >
         <h2>{initial?.id ? "Edit fiber record" : "New fiber record"}</h2>
         <div className="form-grid">
-          <label className="field">Circuit ID<input value={form.circuit_id} onChange={(e) => setForm({ ...form, circuit_id: e.target.value })} /></label>
+          <label className="field">Path label / Circuit ID<input value={form.circuit_id} onChange={(e) => setForm({ ...form, circuit_id: e.target.value })} /></label>
           <label className="field">Customer ID<input value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })} /></label>
           <label className="field">Fiber type
             <select value={form.fiber_type} onChange={(e) => setForm({ ...form, fiber_type: e.target.value })}>
@@ -1194,12 +1225,52 @@ export function FiberForm({
           <label className="field">Term panel<input value={form.term_panel} onChange={(e) => setForm({ ...form, term_panel: e.target.value })} /></label>
           <label className="field">Term patch position<input value={form.term_patch} onChange={(e) => setForm({ ...form, term_patch: e.target.value })} /></label>
           <label className="field">Term sheath fiber number<input value={form.term_sheath_fiber_number} onChange={(e) => setForm({ ...form, term_sheath_fiber_number: e.target.value })} /></label>
+          <div className="field" style={{ gridColumn: "1 / -1" }}>
+            Same-building patches on this circuit
+            <span className="muted">Add each extra patch this circuit uses. The circuit stays one record, and the path shows every patch.</span>
+            {form.path_hops.map((hop, index) => (
+              <div className="form-grid" key={index} style={{ marginTop: 8 }}>
+                <label className="field">Patch location
+                  <select
+                    value={hop.location_id}
+                    onChange={(e) => setForm({
+                      ...form,
+                      path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, location_id: e.target.value } : item),
+                    })}
+                  >
+                    <option value="">Select location</option>
+                    {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+                  </select>
+                </label>
+                <label className="field">Rack<input value={hop.rack} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, rack: e.target.value } : item) })} /></label>
+                <label className="field">Panel<input value={hop.panel} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, panel: e.target.value } : item) })} /></label>
+                <label className="field">Patch position<input value={hop.patch} onChange={(e) => setForm({ ...form, path_hops: form.path_hops.map((item, itemIndex) => itemIndex === index ? { ...item, patch: e.target.value } : item) })} /></label>
+                <button className="btn" type="button" onClick={() => setForm({ ...form, path_hops: form.path_hops.filter((_, itemIndex) => itemIndex !== index) })}>Remove patch</button>
+              </div>
+            ))}
+            <button
+              className="btn"
+              type="button"
+              onClick={() => setForm({
+                ...form,
+                path_hops: [...form.path_hops, { location_id: form.origin_location_id, rack: "", panel: "", patch: "" }],
+              })}
+            >
+              Add same-building patch
+            </button>
+          </div>
+          {selectedSheath && (
+            <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>
+              Overall fiber length uses the mapped route of {selectedSheath.cable_id}.
+            </p>
+          )}
           <label className="field" style={{ gridColumn: "1 / -1" }}>Notes<textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></label>
         </div>
         {error && <p className="error">{error}</p>}
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save fiber record"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete fiber record</button>}
         </div>
       </form>
     </div>
@@ -1230,6 +1301,7 @@ export function PanelTieForm({
   preset,
   onCancel,
   onSave,
+  onDelete,
 }: {
   initial?: PanelTie | null;
   locations: Location[];
@@ -1238,6 +1310,7 @@ export function PanelTieForm({
   preset?: Partial<PanelTie> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
+  onDelete?: () => void;
 }) {
   const seed = initial ?? preset ?? {};
   const seedDirection = seed.direction ?? "";
@@ -1432,6 +1505,7 @@ export function PanelTieForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save panel tie"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete panel tie</button>}
         </div>
       </form>
     </div>

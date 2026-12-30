@@ -135,9 +135,19 @@ export type FiberRecord = {
   term_panel: string | null;
   term_patch: string | null;
   term_sheath_fiber_number: number | null;
+  path_hops: FiberPathHop[];
+  path_id: number | null;
+  path_label: string;
   is_sample: boolean;
   created_at: string;
   updated_at: string;
+};
+
+export type FiberPathHop = {
+  location_id: number;
+  rack: string;
+  panel: string;
+  patch: string;
 };
 
 export type FiberView = FiberRecord & {
@@ -169,6 +179,27 @@ export type PanelPortFiber = {
   sheath_id: number | null;
   cable_id: string | null;
   sheath_fiber_number: number;
+};
+
+export type PortJumper = {
+  id: number;
+  location_id: number;
+  location_name: string;
+  a_panel_id: number;
+  a_port: number;
+  a_rack: string;
+  a_panel: string;
+  b_panel_id: number;
+  b_port: number;
+  b_rack: string;
+  b_panel: string;
+  connector_type: string;
+  length_feet: number | null;
+  notes: string;
+  path_id: number | null;
+  path_label: string;
+  created_at: string;
+  updated_at: string;
 };
 
 export type PanelTie = {
@@ -236,6 +267,7 @@ export type Bootstrap = {
   panels: PatchPanel[];
   panelTies: PanelTie[];
   panelPortFibers: PanelPortFiber[];
+  portJumpers: PortJumper[];
   splitters: Splitter[];
   samplePresent: boolean;
 };

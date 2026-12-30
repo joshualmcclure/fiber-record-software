@@ -3,7 +3,7 @@
 import { mappedPortCount, sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { panelTieLabel, panelTieRouteLabel, tiesAtLocation, tiesForPanel } from "@/lib/panelTies";
-import type { FiberView, Location, PanelPortFiber, PanelTie, PatchPanel, Splitter } from "@/lib/types";
+import type { FiberView, Location, PanelPortFiber, PanelTie, PatchPanel, PortJumper, Splitter } from "@/lib/types";
 
 function padPort(value: string): string {
   return /^\d+$/.test(value) ? value.padStart(2, "0") : value;
@@ -21,13 +21,14 @@ export function splittersAtLocation(splitters: Splitter[], locationId: number): 
     .sort((a, b) => a.splitter_id.localeCompare(b.splitter_id));
 }
 
-function fiberOnPanel(fiber: FiberView, panel: PatchPanel): string | null {
+function fiberPositionsOnPanel(fiber: FiberView, panel: PatchPanel): string[] {
+  const positions: string[] = [];
   if (
     fiber.origin_location_id === panel.location_id &&
     fiber.origin_rack === panel.rack &&
     fiber.origin_panel === panel.panel
   ) {
-    return padPort(fiber.origin_patch);
+    positions.push(padPort(fiber.origin_patch));
   }
   if (
     fiber.term_location_id === panel.location_id &&
@@ -35,16 +36,20 @@ function fiberOnPanel(fiber: FiberView, panel: PatchPanel): string | null {
     fiber.term_panel === panel.panel &&
     fiber.term_patch
   ) {
-    return padPort(fiber.term_patch);
+    positions.push(padPort(fiber.term_patch));
   }
-  return null;
+  for (const hop of fiber.path_hops ?? []) {
+    if (hop.location_id === panel.location_id && hop.rack === panel.rack && hop.panel === panel.panel) {
+      positions.push(padPort(hop.patch));
+    }
+  }
+  return positions;
 }
 
 export function panelPorts(panel: PatchPanel, fibers: FiberView[]): { pos: string; occupied: boolean; fiber: FiberView | null }[] {
   const occupied = new Map<string, FiberView>();
   for (const fiber of fibers) {
-    const pos = fiberOnPanel(fiber, panel);
-    if (pos) occupied.set(pos, fiber);
+    for (const pos of fiberPositionsOnPanel(fiber, panel)) occupied.set(pos, fiber);
   }
   return Array.from({ length: panel.port_count }, (_, index) => {
     const pos = String(index + 1).padStart(2, "0");
@@ -80,6 +85,8 @@ export function LocationDetail({
   fibers,
   panelTies,
   panelPortFibers,
+  portJumpers,
+  onAddJumper,
   onOpenPanel,
   onAddPanel,
   onAddSplitter,
@@ -95,6 +102,8 @@ export function LocationDetail({
   fibers: FiberView[];
   panelTies: PanelTie[];
   panelPortFibers: PanelPortFiber[];
+  portJumpers: PortJumper[];
+  onAddJumper: (panel: PatchPanel) => void;
   onOpenPanel: (panel: PatchPanel) => void;
   onAddPanel: () => void;
   onAddSplitter: () => void;
@@ -127,8 +136,8 @@ export function LocationDetail({
                     const ports = panelPorts(panel, fibers);
                     const occupied = ports.filter((port) => port.occupied).length;
                     return (
+                      <div key={panel.id} className="panel-face-wrap">
                       <button
-                        key={panel.id}
                         type="button"
                         className="panel-face"
                         onClick={() => onOpenPanel(panel)}
@@ -159,6 +168,12 @@ export function LocationDetail({
                           })}
                           {ports.length > 8 && <span>Open panel for every position</span>}
                         </span>
+                        {portJumpers.filter((jumper) => jumper.a_panel_id === panel.id || jumper.b_panel_id === panel.id).map((jumper) => (
+                          <span key={jumper.id}>
+                            Jumper {jumper.a_rack}/{jumper.a_panel} Port {String(jumper.a_port).padStart(2, "0")} ↔ {jumper.b_rack}/{jumper.b_panel} Port {String(jumper.b_port).padStart(2, "0")}
+                            {jumper.path_label ? ` · ${jumper.path_label}` : ""}
+                          </span>
+                        ))}
                         {tiesForPanel(panelTies, panel.id).map((tie) => (
                           <span key={tie.id}>
                             Tied to {tie.a_panel_id === panel.id ? `${tie.b_location_name} ${tie.b_rack}/${tie.b_panel}` : `${tie.a_location_name} ${tie.a_rack}/${tie.a_panel}`}
@@ -171,6 +186,8 @@ export function LocationDetail({
                           ))}
                         </span>
                       </button>
+                      <button className="btn" type="button" onClick={() => onAddJumper(panel)}>Tie to another port here</button>
+                      </div>
                     );
                   })}
                 </div>

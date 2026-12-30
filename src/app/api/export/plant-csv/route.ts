@@ -1,6 +1,6 @@
 import { guard } from "@/lib/guard";
 import { toCsv } from "@/lib/csv";
-import { listLocations, listPanels, listPoles, listSplitters } from "@/lib/queries";
+import { listLocations, listPanels, listPoles, listPortJumpers, listSplitters } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +39,12 @@ const HEADERS = [
 export async function GET(request: Request) {
   const denied = await guard(request);
   if (denied) return denied;
-  const [locations, poles, panels, splitters] = await Promise.all([
+  const [locations, poles, panels, splitters, jumpers] = await Promise.all([
     listLocations(),
     listPoles(),
     listPanels(),
     listSplitters(),
+    listPortJumpers(),
   ]);
   const csv = toCsv(HEADERS, [
     ...poles.map((pole) => [
@@ -173,6 +174,37 @@ export async function GET(request: Request) {
       splitter.calix_card ?? "",
       splitter.calix_port ?? "",
       "",
+    ]),
+    ...jumpers.map((jumper) => [
+      "port_jumper",
+      jumper.id,
+      jumper.path_label,
+      "",
+      "",
+      "Port Jumper",
+      "",
+      jumper.length_feet ?? "",
+      "",
+      "",
+      jumper.location_name,
+      jumper.a_rack,
+      jumper.a_panel,
+      jumper.a_port,
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      `${jumper.notes ? `${jumper.notes} ` : ""}↔ ${jumper.b_rack}/${jumper.b_panel} Port ${jumper.b_port}`,
+      jumper.connector_type,
+      "",
+      "",
+      "",
+      "",
+      "",
+      jumper.path_label,
     ]),
   ]);
   return new Response(csv, {

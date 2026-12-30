@@ -488,6 +488,7 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .leaflet-popup-content { margin: 10px 12px; }
 .leaflet-control-attribution { background: rgba(7,16,24,0.8) !important; color: #9bb3c0 !important; }
 
+.panel-face-wrap { display: grid; gap: 8px; }
 .port-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
