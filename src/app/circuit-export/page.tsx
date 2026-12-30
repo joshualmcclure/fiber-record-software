@@ -42,6 +42,7 @@ export default function CircuitExportPage() {
   return (
     <main className="circuit-print">
       <div className="circuit-print-actions">
+        <button className="btn" type="button" onClick={() => { window.location.href = "/records"; }}>Back to records</button>
         <button className="btn primary" type="button" onClick={() => window.print()}>Print / save PDF</button>
       </div>
       <p className="circuit-print-brand">
@@ -57,6 +58,19 @@ export default function CircuitExportPage() {
       <p>Z end: {report.z_location || "—"}</p>
       <p>Total length: {report.total_feet ? `${report.total_feet} ft` : "—"}</p>
       <p>Exported: {report.exported_at}</p>
+      <div className="circuit-print-cards">
+        {report.rows.map((row) => (
+          <article key={`card-${row.hop}`} className="circuit-print-card">
+            <strong>Patch {row.hop}</strong>
+            <div>{row.location}</div>
+            <div>Rack {row.rack} · Panel {row.panel} · Port {row.port}</div>
+            <div>Connector {row.connector || "—"}</div>
+            <div>{row.cable_id || "No sheath"}{row.fiber_number ? ` · F#${row.fiber_number}` : ""}{row.color_words ? ` · ${row.color_words}` : ""}</div>
+            {row.splice && <div>Splice {row.splice}</div>}
+            {row.jumper && <div>{row.jumper}</div>}
+          </article>
+        ))}
+      </div>
       <table>
         <thead>
           <tr>

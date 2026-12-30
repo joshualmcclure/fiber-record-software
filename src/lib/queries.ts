@@ -466,6 +466,25 @@ export async function deleteFiber(id: number): Promise<boolean> {
   return Boolean(rows[0]);
 }
 
+export async function deleteCircuitByLabel(label: string): Promise<{ fibers: number; jumpers: number }> {
+  const needle = label.trim();
+  if (!needle) return { fibers: 0, jumpers: 0 };
+  const fibers = await listFibers();
+  const jumpers = await listPortJumpers();
+  let fiberCount = 0;
+  let jumperCount = 0;
+  for (const fiber of fibers) {
+    const fiberLabel = (fiber.path_label || fiber.circuit_id || "").trim();
+    if (fiberLabel.toLowerCase() !== needle.toLowerCase()) continue;
+    if (await deleteFiber(fiber.id)) fiberCount += 1;
+  }
+  for (const jumper of jumpers) {
+    if (jumper.path_label.trim().toLowerCase() !== needle.toLowerCase()) continue;
+    if (await deletePortJumper(jumper.id)) jumperCount += 1;
+  }
+  return { fibers: fiberCount, jumpers: jumperCount };
+}
+
 export async function samplePresent(): Promise<boolean> {
   const rows = await sql<{ n: string }>(
     "select count(*)::text as n from locations where is_sample = true",

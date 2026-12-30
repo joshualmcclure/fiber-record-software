@@ -27,6 +27,7 @@ export function PatchPicker({
   onChange,
   ignoreFiberId,
   ignoreJumperId,
+  ignoreLabel,
   blockWhen = "fiber",
   required = false,
   panelLabel = "Panel",
@@ -40,6 +41,7 @@ export function PatchPicker({
   onChange: (next: PatchValue) => void;
   ignoreFiberId?: number | null;
   ignoreJumperId?: number | null;
+  ignoreLabel?: string | null;
   blockWhen?: "fiber" | "jumper";
   required?: boolean;
   rackLabel?: string;
@@ -70,7 +72,7 @@ export function PatchPicker({
   const ranked = ports
     .map((port) => ({
       port,
-      use: portUse(selectedPanel, port, fibers, jumpers),
+      use: portUse(selectedPanel, port, fibers, jumpers, ignoreFiberId, ignoreJumperId, ignoreLabel),
     }))
     .sort((a, b) => Number(a.use.used) - Number(b.use.used) || a.port - b.port);
 
@@ -86,7 +88,7 @@ export function PatchPicker({
     const panel = selectedPanel;
     const number = parsePort(port);
     if (!panel || number == null) return null;
-    const use = portUse(panel, number, fibers, jumpers, ignoreFiberId, ignoreJumperId);
+    const use = portUse(panel, number, fibers, jumpers, ignoreFiberId, ignoreJumperId, ignoreLabel);
     if (!use.used) return null;
     if (blockWhen === "jumper") {
       const jumper = jumpers.find((item) =>
@@ -95,7 +97,8 @@ export function PatchPicker({
       );
       return jumper ? `Port ${padPort(number)} is already jumpered.` : null;
     }
-    const fiber = fibers.find((item) => item.id !== ignoreFiberId && (
+    const label = (ignoreLabel ?? "").trim().toLowerCase();
+    const fiber = fibers.find((item) => item.id !== ignoreFiberId && !(label && (item.path_label || item.circuit_id || "").trim().toLowerCase() === label) && (
       (item.origin_location_id === panel.location_id && item.origin_rack === panel.rack && item.origin_panel === panel.panel && padPort(item.origin_patch) === padPort(number)) ||
       (item.term_location_id === panel.location_id && item.term_rack === panel.rack && item.term_panel === panel.panel && item.term_patch != null && padPort(item.term_patch) === padPort(number)) ||
       (item.path_hops ?? []).some((hop) => hop.location_id === panel.location_id && hop.rack === panel.rack && hop.panel === panel.panel && padPort(hop.patch) === padPort(number))

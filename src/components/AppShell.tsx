@@ -10,11 +10,13 @@ import { FiberForm, LocationForm, PanelFiberBatchForm, PanelForm, PanelTieForm, 
 import { sheathFiberForPort } from "@/lib/panelPortFibers";
 import { splitterFeederLabel } from "@/lib/splitterPorts";
 import { LocationDetail, locationInventoryLabel, panelsAtLocation, splittersAtLocation } from "@/components/LocationDetail";
-import { fiberForTiedPort, panelTieLabel, panelTieRouteLabel, tieForFiber, tiesForPanel } from "@/lib/panelTies";
+import { fiberForTiedPort, panelTieLabel, panelTieRouteLabel, tiesForPanel } from "@/lib/panelTies";
 import { panelChoiceLabel, panelPrimaryLabel, panelSecondaryLabel } from "@/lib/panelLabel";
 import { jumperForPort } from "@/lib/pathTrace";
 import { PortPathCard } from "@/components/PortPathCard";
 import { CircuitExportActions } from "@/components/CircuitExportActions";
+import { CircuitRecordDetail } from "@/components/CircuitRecordDetail";
+import { fiberRecordLabel, groupFiberRecords, groupForFiber, groupMatchesFilters, type FiberRecordGroup } from "@/lib/fiberGroups";
 import { CircuitBuilder } from "@/components/CircuitBuilder";
 import { PatchPicker } from "@/components/PatchPicker";
 import { findPanel } from "@/lib/portOccupancy";
@@ -80,86 +82,6 @@ const defaultPlantLayers: Record<PlantLayer, boolean> = {
   hubs: true,
   buildings: true,
 };
-
-function fiberPathLabel(fiber: FiberView, locations: Location[]): string {
-  const hops = (fiber.path_hops ?? []).map((hop) => {
-    const name = locations.find((location) => location.id === hop.location_id)?.name ?? "Location";
-    return `${name} · Rack ${hop.rack} · Panel ${hop.panel} · Pos ${hop.patch}`;
-  });
-  const start = `${fiber.origin_location_name} · Rack ${fiber.origin_rack} · Panel ${fiber.origin_panel} · Pos ${fiber.origin_patch}`;
-  const end = fiber.term_location_name
-    ? `${fiber.term_location_name} · Rack ${fiber.term_rack || "—"} · Panel ${fiber.term_panel || "—"} · Pos ${fiber.term_patch || "—"}`
-    : "Dark / open";
-  return [start, ...hops, end].join(" → ");
-}
-
-function matchesFilters(
-  fiber: FiberView,
-  filters: FiberFilters,
-  locations: Location[],
-  splitters: Splitter[],
-): boolean {
-  const q = filters.q.trim().toLowerCase();
-  if (q) {
-    const origin = locations.find((location) => location.id === fiber.origin_location_id);
-    const term = locations.find((location) => location.id === fiber.term_location_id);
-    const hosted = splitters.filter(
-      (splitter) =>
-        splitter.host_location_id === fiber.origin_location_id ||
-        splitter.host_location_id === fiber.term_location_id,
-    );
-    const hay = [
-      fiber.circuit_id,
-      fiber.path_label,
-      fiber.customer_id,
-      fiber.origin_location_name,
-      fiber.term_location_name,
-      fiber.cable_id,
-      fiber.origin_rack,
-      fiber.origin_panel,
-      fiber.origin_patch,
-      fiber.term_rack,
-      fiber.term_panel,
-      fiber.term_patch,
-      fiber.status,
-      fiber.notes,
-      fiber.sheath_fiber_number,
-      origin?.asset_id,
-      origin?.pole_number,
-      term?.asset_id,
-      term?.pole_number,
-      ...hosted.flatMap((splitter) => [splitter.splitter_id, splitter.name, splitter.size]),
-    ]
-      .join(" ")
-      .toLowerCase();
-    if (!hay.includes(q)) return false;
-  }
-  if (filters.locationId) {
-    const id = Number(filters.locationId);
-    if (fiber.origin_location_id !== id && fiber.term_location_id !== id) return false;
-  }
-  if (filters.rack) {
-    const rack = filters.rack.toLowerCase();
-    if (fiber.origin_rack.toLowerCase() !== rack && (fiber.term_rack ?? "").toLowerCase() !== rack) return false;
-  }
-  if (filters.panel) {
-    const panel = filters.panel.toLowerCase();
-    if (fiber.origin_panel.toLowerCase() !== panel && (fiber.term_panel ?? "").toLowerCase() !== panel) return false;
-  }
-  if (filters.patch) {
-    const patch = filters.patch.toLowerCase();
-    if (
-      fiber.origin_patch.toLowerCase() !== patch &&
-      (fiber.term_patch ?? "").toLowerCase() !== patch &&
-      !(fiber.path_hops ?? []).some((hop) => hop.patch.toLowerCase() === patch)
-    ) return false;
-  }
-  if (filters.sheathId && String(fiber.sheath_id ?? "") !== filters.sheathId) return false;
-  if (filters.fiberNumber && String(fiber.sheath_fiber_number ?? "") !== filters.fiberNumber) return false;
-  if (filters.status && fiber.status !== filters.status) return false;
-  if (filters.circuit && !`${fiber.circuit_id} ${fiber.path_label}`.toLowerCase().includes(filters.circuit.toLowerCase())) return false;
-  return true;
-}
 
 function originFiberDisplay(
   fiber: FiberView,
@@ -333,11 +255,16 @@ export function AppShell() {
   const [labelChoice, setLabelChoice] = useState<{ labels: string[]; save: (label: string) => Promise<void> } | null>(null);
   const [highlightSheathIds, setHighlightSheathIds] = useState<number[]>([]);
   const splitters = useMemo(() => data?.splitters ?? [], [data]);
-  const filtered = useMemo(
-    () => fibers.filter((fiber) => matchesFilters(fiber, filters, locations, splitters)),
-    [fibers, filters, locations, splitters],
+  const recordGroups = useMemo(
+    () => groupFiberRecords(fibers, patchPanels, portJumpers),
+    [fibers, patchPanels, portJumpers],
   );
-  const selectedFiber = fibers.find((fiber) => fiber.id === selectedFiberId) ?? null;
+  const filteredGroups = useMemo(
+    () => recordGroups.filter((group) => groupMatchesFilters(group, filters, locations, splitters, portJumpers, patchPanels)),
+    [recordGroups, filters, locations, splitters, portJumpers, patchPanels],
+  );
+  const selectedGroup = groupForFiber(recordGroups, selectedFiberId);
+  const selectedFiber = selectedGroup?.aFiber ?? fibers.find((fiber) => fiber.id === selectedFiberId) ?? null;
   const selectedLocation = locations.find((location) => location.id === selectedLocationId) ?? null;
   const selectedPole = poles.find((pole) => pole.id === selectedPoleId) ?? null;
   const selectedSheath = sheaths.find((sheath) => sheath.id === selectedSheathId) ?? null;
@@ -591,6 +518,25 @@ export function AppShell() {
     return sheath.route;
   }
 
+  function deleteRecordGroup(group: FiberRecordGroup) {
+    const label = group.label === "Untitled" ? "" : group.label;
+    askDelete(
+      label ? "Delete this circuit?" : "Delete this fiber record?",
+      label
+        ? `Every patch on ${label} will be removed. Panel ties stay in place.`
+        : "This fiber record will be removed.",
+      label ? "Delete circuit" : "Delete record",
+      async () => {
+        if (label) await api(`/api/circuits?label=${encodeURIComponent(label)}`, { method: "DELETE" });
+        else await api(`/api/fibers/${group.aFiber.id}`, { method: "DELETE" });
+        setSelectedFiberId(null);
+        await reload();
+        setNoticeKind("ok");
+        setNotice(label ? `Deleted circuit ${label}.` : "Deleted the fiber record.");
+      },
+    );
+  }
+
   function selectFiber(fiber: FiberView) {
     setSelectedFiberId(fiber.id);
     setSelectedSheathId(fiber.sheath_id);
@@ -723,11 +669,11 @@ export function AppShell() {
     locations: locations.length,
     poles: poles.length,
     sheaths: sheaths.length,
-    fibers: fibers.length,
+    fibers: recordGroups.length,
     splitters: splitters.length,
-    active: fibers.filter((fiber) => fiber.status === "Active").length,
-    spare: fibers.filter((fiber) => fiber.status === "Spare").length,
-    fault: fibers.filter((fiber) => fiber.status === "Fault").length,
+    active: recordGroups.filter((group) => group.status === "Active").length,
+    spare: recordGroups.filter((group) => group.status === "Spare").length,
+    fault: recordGroups.filter((group) => group.status === "Fault").length,
   };
 
   const linkedAtPole = selectedPole
@@ -1023,30 +969,20 @@ export function AppShell() {
                 Search
                 <input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Circuit, pole, case, cabinet, PON splitter, cable…" />
               </label>
-              {selectedFiber && (
-                <div className="card" style={{ marginBottom: 12 }}>
-                  <h3>{selectedFiber.path_label || selectedFiber.circuit_id || "Selected fiber"}</h3>
-                  <div className="muted">
-                    {selectedFiber.origin_location_name} {selectedFiber.origin_rack}/{selectedFiber.origin_panel}/{selectedFiber.origin_patch}
-                    {" → "}
-                    {selectedFiber.term_location_name || "Dark / open"}
-                  </div>
-                  {tieForFiber(panelTies, patchPanels, selectedFiber) && (
-                    <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
-                  )}
-                  <PathDistanceReadout
-                    route={routeForSheath(sheathForFiber(selectedFiber))}
-                    cableId={selectedFiber.cable_id}
-                    missingLabel={
-                      selectedFiber.sheath_id
-                        ? "This port's sheath has no mapped route yet. Draw the path on the map to calculate distance."
-                        : "This fiber has no sheath assigned, so there is no mapped path to measure."
-                    }
-                    onViewPath={() => viewPathOnMap(selectedFiber)}
-                    onDrawPath={() => drawPathOnMap(sheathForFiber(selectedFiber))}
-                  />
-                  <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
-                </div>
+              {selectedGroup && (
+                <CircuitRecordDetail
+                  group={selectedGroup}
+                  locations={locations}
+                  panels={patchPanels}
+                  fibers={fibers}
+                  ties={panelTies}
+                  jumpers={portJumpers}
+                  sheaths={sheaths}
+                  maps={panelPortFibers}
+                  onEdit={() => setFiberForm(selectedGroup.aFiber)}
+                  onMap={() => selectFiber(selectedGroup.aFiber)}
+                  onDelete={() => deleteRecordGroup(selectedGroup)}
+                />
               )}
               {selectedSheath && (
                 <div className="card" style={{ marginBottom: 12 }}>
@@ -1238,17 +1174,17 @@ export function AppShell() {
                     <tr><th>Circuit</th><th>Origin</th><th>Fiber</th></tr>
                   </thead>
                   <tbody>
-                    {filtered.map((fiber) => (
-                      <tr key={fiber.id} className={fiber.id === selectedFiberId ? "selected" : ""} onClick={() => selectFiber(fiber)}>
+                    {filteredGroups.map((group) => (
+                      <tr key={group.key} className={group.fibers.some((fiber) => fiber.id === selectedFiberId) ? "selected" : ""} onClick={() => selectFiber(group.aFiber)}>
                         <td>
-                          <div>{fiber.path_label || fiber.circuit_id || "Untitled"}</div>
-                          <span className={`status ${fiber.status}`}>{fiber.status}</span>
+                          <div>{group.label}</div>
+                          <span className={`status ${group.status}`}>{group.status}</span>
                         </td>
                         <td>
-                          <div>{fiber.origin_location_name}</div>
-                          <div className="muted">{fiber.origin_rack}/{fiber.origin_panel}/{fiber.origin_patch}</div>
+                          <div>{group.aLocation} → {group.zLocation}</div>
+                          <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
                         </td>
-                        <td><FiberColor fiberNumber={originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).fiberNumber} /></td>
+                        <td><FiberColor fiberNumber={originFiberDisplay(group.aFiber, patchPanels, panelPortFibers, panelTies).fiberNumber} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -1322,41 +1258,29 @@ export function AppShell() {
             <button className="btn" onClick={() => downloadUrl("/api/export/kml")}>Export KML</button>
           </div>
           {importMessage && <p className="ok">{importMessage}</p>}
-          {selectedFiber && (
-            <div className="card" style={{ marginBottom: 12 }}>
-              <h3>{selectedFiber.path_label || selectedFiber.circuit_id || "Selected fiber"}</h3>
-              <div className="muted">{fiberPathLabel(selectedFiber, locations)}</div>
-              {tieForFiber(panelTies, patchPanels, selectedFiber) && (
-                <div className="muted">Route {panelTieRouteLabel(tieForFiber(panelTies, patchPanels, selectedFiber)!)}</div>
-              )}
-              <PathDistanceReadout
-                route={sheathForFiber(selectedFiber)?.route}
-                cableId={selectedFiber.cable_id}
-                missingLabel={
-                  selectedFiber.sheath_id
-                    ? "This fiber's sheath has no mapped route yet. Draw the path on the map to calculate distance."
-                    : "This fiber has no sheath assigned, so there is no mapped path to measure."
-                }
-                onViewPath={() => viewPathOnMap(selectedFiber)}
-                onDrawPath={() => drawPathOnMap(sheathForFiber(selectedFiber))}
-              />
-              <div className="row-actions">
-                <button className="btn" onClick={() => setFiberForm(selectedFiber)}>Edit record</button>
-              </div>
-              <CircuitExportActions fiberId={selectedFiber.id} label={selectedFiber.path_label || selectedFiber.circuit_id} />
-              <div className="row-actions">
-                <button className="btn" type="button" onClick={() => setFiberForm(selectedFiber)}>Edit circuit</button>
-              </div>
-            </div>
+          {selectedGroup && (
+            <CircuitRecordDetail
+              group={selectedGroup}
+              locations={locations}
+              panels={patchPanels}
+              fibers={fibers}
+              ties={panelTies}
+              jumpers={portJumpers}
+              sheaths={sheaths}
+              maps={panelPortFibers}
+              onEdit={() => setFiberForm(selectedGroup.aFiber)}
+              onMap={() => selectFiber(selectedGroup.aFiber)}
+              onDelete={() => deleteRecordGroup(selectedGroup)}
+            />
           )}
           <div className="filter-grid">
             <label className="field">Search<input value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} placeholder="Path label, circuit, pole, PON splitter, cable…" /></label>
             {(() => {
               const label = filters.q.trim().toLowerCase();
               const match = label
-                ? fibers.find((fiber) => (fiber.path_label || fiber.circuit_id).toLowerCase() === label)
+                ? recordGroups.find((group) => group.label.toLowerCase() === label)
                 : null;
-              return match ? <CircuitExportActions fiberId={match.id} label={match.path_label || match.circuit_id} /> : null;
+              return match ? <CircuitExportActions fiberId={match.aFiber.id} label={match.label === "Untitled" ? "" : match.label} /> : null;
             })()}
             <label className="field">Location
               <select value={filters.locationId} onChange={(e) => setFilters({ ...filters, locationId: e.target.value })}>
@@ -1382,61 +1306,54 @@ export function AppShell() {
             </label>
             <label className="field">Circuit<input value={filters.circuit} onChange={(e) => setFilters({ ...filters, circuit: e.target.value })} /></label>
           </div>
-          <div className="table-wrap">
+          <div className="record-cards">
+            {filteredGroups.map((group) => (
+              <button
+                key={group.key}
+                type="button"
+                className={`card clickable record-card${selectedGroup?.key === group.key ? " selected" : ""}`}
+                onClick={() => setSelectedFiberId(group.aFiber.id)}
+              >
+                <strong>{group.label}</strong>
+                <span className={`status ${group.status}`}>{group.status}</span>
+                <div>{group.aLocation} → {group.zLocation}</div>
+                <div className="muted">{group.patchCount} {group.patchCount === 1 ? "patch" : "patches"}</div>
+              </button>
+            ))}
+          </div>
+          <div className="table-wrap records-table">
             <table>
               <thead>
                 <tr>
-                  <th>Circuit</th><th>Status</th><th>Leaves from</th><th>Sheath / fiber</th><th>Terminates at</th><th></th>
+                  <th>Circuit</th><th>Status</th><th>A end</th><th>Z end</th><th>Patches</th><th></th>
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((fiber) => (
-                  <tr key={fiber.id} className={fiber.id === selectedFiberId ? "selected" : ""} onClick={() => setSelectedFiberId(fiber.id)}>
+                {filteredGroups.map((group) => (
+                  <tr key={group.key} className={selectedGroup?.key === group.key ? "selected" : ""} onClick={() => setSelectedFiberId(group.aFiber.id)}>
                     <td>
-                      <div>{fiber.path_label || fiber.circuit_id || "—"}</div>
-                      <div className="muted">{fiber.customer_id || "No customer"} · {fiber.fiber_type} · {patchPanels.find((panel) => panel.location_id === fiber.origin_location_id && panel.rack === fiber.origin_rack && panel.panel === fiber.origin_panel)?.connector_type || fiber.connector_type}</div>
+                      <div>{group.label}</div>
+                      <div className="muted">{group.customerId || "No customer"} · {group.fiberType}</div>
                     </td>
-                    <td><span className={`status ${fiber.status}`}>{fiber.status}</span></td>
+                    <td><span className={`status ${group.status}`}>{group.status}</span></td>
                     <td>
-                      <div>{fiber.origin_location_name}</div>
-                      <div className="muted">Rack {fiber.origin_rack} · Panel {fiber.origin_panel} · Pos {fiber.origin_patch}</div>
-                      {(fiber.path_hops ?? []).length > 0 && (
-                        <div className="muted">{fiberPathLabel(fiber, locations)}</div>
-                      )}
+                      <div>{group.aLocation}</div>
+                      <div className="muted">Rack {group.aFiber.origin_rack} · Panel {group.aFiber.origin_panel} · Pos {group.aFiber.origin_patch}</div>
                     </td>
                     <td>
-                      <div>{originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).cableId || fiber.cable_id || "No sheath"}</div>
-                      {tieForFiber(panelTies, patchPanels, fiber) && (
-                        <div className="muted">{panelTieRouteLabel(tieForFiber(panelTies, patchPanels, fiber)!)}</div>
-                      )}
-                      <FiberColor fiberNumber={originFiberDisplay(fiber, patchPanels, panelPortFibers, panelTies).fiberNumber} />
+                      <div>{group.zLocation}</div>
                     </td>
-                    <td>
-                      <div>{fiber.term_location_name || "Dark / open"}</div>
-                      <div className="muted">
-                        {fiber.term_location_name
-                          ? `Rack ${fiber.term_rack || "—"} · Panel ${fiber.term_panel || "—"} · Pos ${fiber.term_patch || "—"}`
-                          : "No far-end patch"}
-                      </div>
-                    </td>
+                    <td>{group.patchCount}</td>
                     <td>
                       <div className="row-actions" style={{ marginTop: 0 }}>
-                        <button className="btn" onClick={() => selectFiber(fiber)}>Map</button>
-                        <button className="btn" onClick={() => setFiberForm(fiber)}>Edit</button>
+                        <button className="btn" onClick={(event) => { event.stopPropagation(); setSelectedFiberId(group.aFiber.id); }}>Open</button>
+                        <button className="btn" onClick={(event) => { event.stopPropagation(); selectFiber(group.aFiber); }}>Map</button>
+                        <button className="btn" onClick={(event) => { event.stopPropagation(); setFiberForm(group.aFiber); }}>Edit</button>
                         <button
                           className="btn danger"
-                          onClick={async () => {
-                            askDelete(
-                              "Delete this fiber record?",
-                              fiber.circuit_id ? `Circuit ${fiber.circuit_id} will be removed.` : "This fiber record will be removed.",
-                              "Delete record",
-                              async () => {
-                                await api(`/api/fibers/${fiber.id}`, { method: "DELETE" });
-                                await reload();
-                                setNoticeKind("ok");
-                                setNotice("Deleted the fiber record.");
-                              },
-                            );
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            deleteRecordGroup(group);
                           }}
                         >
                           Delete
@@ -2136,24 +2053,16 @@ export function AppShell() {
           panelPortFibers={panelPortFibers}
           fibers={fibers}
           jumpers={portJumpers}
+          ignoreLabel={fiberForm && "id" in fiberForm ? fiberRecordLabel(fiberForm as FiberView) : null}
           onCancel={() => setFiberForm(null)}
           onSave={saveFiber}
           onAssignPortFibers={(panel) => setPanelFiberBatch(panel)}
           onDelete={() => {
             const fiber = fiberForm;
             if (!("id" in fiber) || !fiber.id) return;
+            const group = groupForFiber(recordGroups, fiber.id);
             setFiberForm(null);
-            askDelete(
-              "Delete this fiber record?",
-              fiber.circuit_id ? `Circuit ${fiber.circuit_id} will be removed.` : "This fiber record will be removed.",
-              "Delete record",
-              async () => {
-                await api(`/api/fibers/${fiber.id}`, { method: "DELETE" });
-                await reload();
-                setNoticeKind("ok");
-                setNotice("Deleted the fiber record.");
-              },
-            );
+            if (group) deleteRecordGroup(group);
           }}
         />
       )}

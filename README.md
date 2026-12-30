@@ -4,7 +4,7 @@ StrandTrace is a plant-records workspace for fiber optic terminations, patch pan
 
 ## What it tracks
 
-Each fiber record stores where the fiber leaves from and where it terminates:
+A path saved from Add Record, including several patches, shows as one fiber record. Opening that record lists every patch from the A end to the Z end, with Print, Edit, and Delete for the whole circuit. Each hop still stores where the fiber leaves from and where it terminates:
 
 - Location / site, rack, panel, and patch position
 - Sheath / cable ID and sheath fiber number, with the TIA-598 fiber and buffer-tube colors. On Add Record, those values fill in from the selected port.

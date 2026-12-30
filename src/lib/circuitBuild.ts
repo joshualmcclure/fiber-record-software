@@ -6,6 +6,7 @@ import {
   deletePanelTie,
   deletePortJumper,
   ensureFiberPath,
+  mergePaths,
   listFibers,
   listPanelPortFibers,
   listPanelTies,
@@ -166,7 +167,9 @@ export async function saveBuiltCircuit(input: CircuitBuildInput): Promise<{ labe
     }
     const created = await createFiber(fiberInput);
     createdFiberIds.push(created.id);
-    pathId = await ensureFiberPath(created.id, label);
+    const hopPathId = await ensureFiberPath(created.id, label);
+    if (pathId == null) pathId = hopPathId;
+    else if (hopPathId !== pathId) await mergePaths(pathId, hopPathId, label);
     fiberCount += 1;
   }
 

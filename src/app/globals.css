@@ -578,7 +578,17 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
 .circuit-print p { margin: 2px 0; }
 .circuit-print table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
 .circuit-print th, .circuit-print td { border: 1px solid #ccc; padding: 6px; text-align: left; vertical-align: top; }
-.circuit-print-actions { margin-bottom: 12px; }
+.circuit-print-actions { margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
+.circuit-print-cards { display: none; }
+.circuit-detail { margin-bottom: 12px; }
+.circuit-detail-actions .btn, .circuit-detail .row-actions .btn { min-height: 44px; }
+.circuit-hops { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.circuit-hop { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg-raise); }
+.circuit-hop-kicker { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+.circuit-hop-fiber { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 4px; }
+.record-cards { display: none; }
+.record-card { display: grid; gap: 4px; text-align: left; width: 100%; }
+.record-card.selected { outline: 2px solid var(--cyan); }
 .circuit-colors { display: inline-flex; align-items: center; gap: 4px; }
 .circuit-swatch { width: 12px; height: 12px; border: 1px solid #333; display: inline-block; }
 @media print {
@@ -586,8 +596,17 @@ tr.selected, tr:hover { background: rgba(61, 214, 198, 0.08); }
   .circuit-print { padding: 0; }
 }
 @media (max-width: 640px) {
-  .circuit-print { padding: 12px; overflow-x: auto; }
-  .circuit-print table { min-width: 720px; }
+  .circuit-print { padding: 12px; }
+  .circuit-print table { display: none; }
+  .circuit-print-cards { display: grid; gap: 10px; margin-top: 12px; }
+  .circuit-print-card { border: 1px solid #ccc; border-radius: 10px; padding: 10px 12px; }
+  .circuit-print-actions .btn { flex: 1 1 140px; min-height: 44px; justify-content: center; }
+  .records-table { display: none; }
+  .record-cards { display: grid; gap: 10px; }
+}
+@media print {
+  .circuit-print table { display: table !important; }
+  .circuit-print-cards { display: none !important; }
 }
 .panel-face-wrap { display: grid; gap: 8px; }
 .port-grid {

@@ -42,12 +42,15 @@ export function portUse(
   jumpers: PortJumper[],
   ignoreFiberId?: number | null,
   ignoreJumperId?: number | null,
+  ignoreLabel?: string | null,
 ): PortUse {
   if (!panel) return { used: false, label: "Open" };
   const fiber = fiberOnPort(fibers, panel.location_id, panel.rack, panel.panel, String(port));
   const jumper = jumperForPort(jumpers, panel.id, port);
-  const fiberHere = fiber && fiber.id !== ignoreFiberId ? fiber : null;
-  const jumperHere = jumper && jumper.id !== ignoreJumperId ? jumper : null;
+  const label = (ignoreLabel ?? "").trim().toLowerCase();
+  const fiberLabel = fiber ? (fiber.path_label || fiber.circuit_id || "").trim().toLowerCase() : "";
+  const fiberHere = fiber && fiber.id !== ignoreFiberId && !(label && fiberLabel === label) ? fiber : null;
+  const jumperHere = jumper && jumper.id !== ignoreJumperId && !(label && jumper.path_label.trim().toLowerCase() === label) ? jumper : null;
   if (!fiberHere && !jumperHere) return { used: false, label: "Open" };
   const parts = [
     fiberHere ? (fiberHere.path_label || fiberHere.circuit_id || "Assigned fiber") : "",

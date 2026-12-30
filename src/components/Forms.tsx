@@ -1204,6 +1204,7 @@ function PathBuildSummary({
   jumpers,
   sheaths,
   maps,
+  ignoreLabel,
 }: {
   startLocationId: string;
   startLocation: string;
@@ -1218,6 +1219,7 @@ function PathBuildSummary({
   jumpers: PortJumper[];
   sheaths: Sheath[];
   maps: PanelPortFiber[];
+  ignoreLabel?: string | null;
 }) {
   const lines: string[] = [];
   const warnings: string[] = [];
@@ -1234,7 +1236,7 @@ function PathBuildSummary({
   if (startPort) lines.push(`Start ${startLocation} ${startRack}/${startPanel} Port ${startPort}${startPanelRecord?.connector_type ? ` · ${startPanelRecord.connector_type}` : ""}${hopFiber(Number(startLocationId), startRack, startPanel, startPort)}`);
   let previous = startPort ? { location_id: Number(startLocationId), rack: startRack, panel: startPanel, port: startPort } : null;
   if (startPanelRecord && startPort) {
-    const use = portUse(startPanelRecord, Number(startPort), fibers, jumpers);
+    const use = portUse(startPanelRecord, Number(startPort), fibers, jumpers, null, null, ignoreLabel);
     if (use.used) warnings.push(`Starting port is in use · ${use.label}`);
   }
   for (const patch of patches) {
@@ -1258,7 +1260,7 @@ function PathBuildSummary({
     }
     const inPanel = findPanel(panels, Number(patch.location_id), patch.in_rack, patch.in_panel);
     if (inPanel && patch.in_port) {
-      const use = portUse(inPanel, Number(patch.in_port), fibers, jumpers);
+      const use = portUse(inPanel, Number(patch.in_port), fibers, jumpers, null, null, ignoreLabel);
       if (use.used) warnings.push(`${location} port ${patch.in_port} is in use · ${use.label}`);
     }
     previous = patch.out_port
@@ -1284,6 +1286,7 @@ export function FiberForm({
   panelPortFibers,
   fibers,
   jumpers,
+  ignoreLabel,
   preset,
   onCancel,
   onSave,
@@ -1298,6 +1301,7 @@ export function FiberForm({
   panelPortFibers: PanelPortFiber[];
   fibers: FiberView[];
   jumpers: PortJumper[];
+  ignoreLabel?: string | null;
   preset?: Partial<FiberView> | null;
   onCancel: () => void;
   onSave: (value: Record<string, unknown>) => Promise<void>;
@@ -1451,7 +1455,7 @@ export function FiberForm({
           }
         }}
       >
-        <h2>{initial?.id ? "Edit fiber record" : "New fiber record"}</h2>
+        <h2>{initial?.id ? "Edit circuit" : "New fiber record"}</h2>
         <div className="form-grid">
           <label className="field">Path label / Circuit ID<input value={form.circuit_id} onChange={(e) => setForm({ ...form, circuit_id: e.target.value })} /></label>
           <label className="field">Customer ID<input value={form.customer_id} onChange={(e) => setForm({ ...form, customer_id: e.target.value })} /></label>
@@ -1496,6 +1500,7 @@ export function FiberForm({
             fibers={fibers}
             jumpers={jumpers}
             ignoreFiberId={initial?.id}
+            ignoreLabel={ignoreLabel}
             required
             value={{ rack: form.origin_rack, panel: form.origin_panel, port: form.origin_patch }}
             onChange={(next) => updateOrigin({ origin_rack: next.rack, origin_panel: next.panel, origin_patch: next.port })}
@@ -1534,6 +1539,7 @@ export function FiberForm({
                       fibers={fibers}
                       jumpers={jumpers}
                       ignoreFiberId={initial?.id}
+                      ignoreLabel={ignoreLabel}
                       value={{ rack: patch.in_rack, panel: patch.in_panel, port: patch.in_port }}
                       onChange={(next) => setPatches((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, in_rack: next.rack, in_panel: next.panel, in_port: next.port } : item))}
                       rackLabel="IN rack"
@@ -1553,6 +1559,7 @@ export function FiberForm({
                       fibers={fibers}
                       jumpers={jumpers}
                       ignoreFiberId={initial?.id}
+                      ignoreLabel={ignoreLabel}
                       value={{ rack: patch.out_rack, panel: patch.out_panel, port: patch.out_port }}
                       onChange={(next) => setPatches((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, out_rack: next.rack, out_panel: next.panel, out_port: next.port } : item))}
                       rackLabel="OUT rack"
@@ -1620,6 +1627,7 @@ export function FiberForm({
               jumpers={jumpers}
               sheaths={sheaths}
               maps={panelPortFibers}
+              ignoreLabel={ignoreLabel}
             />
           </div>
           {selectedSheath && (
@@ -1633,7 +1641,7 @@ export function FiberForm({
         <div className="modal-actions">
           <button className="btn primary" disabled={saving} type="submit">{saving ? "Saving…" : "Save fiber record"}</button>
           <button className="btn" type="button" onClick={onCancel}>Cancel</button>
-          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete fiber record</button>}
+          {initial?.id && onDelete && <button className="btn danger" type="button" onClick={onDelete}>Delete circuit</button>}
         </div>
       </form>
     </div>

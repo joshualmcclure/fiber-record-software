@@ -98,17 +98,30 @@ function splicePoints(locations: Location[], route: LatLng[], exclude: Set<numbe
     .join("; ");
 }
 
+function aEndFiber(fibers: FiberView[], label: string): FiberView | undefined {
+  if (!label) return undefined;
+  const terms = new Set(fibers.flatMap((fiber) => {
+    if (!fiber.term_location_id || !fiber.term_rack || !fiber.term_panel || !fiber.term_patch) return [];
+    return [`${fiber.term_location_id}|${fiber.term_rack}|${fiber.term_panel}|${fiber.term_patch}`];
+  }));
+  return [...fibers].sort((a, b) => a.id - b.id).find((fiber) => {
+    const origin = `${fiber.origin_location_id}|${fiber.origin_rack}|${fiber.origin_panel}|${fiber.origin_patch}`;
+    return !terms.has(origin);
+  }) ?? fibers[0];
+}
+
 function findStart(plant: CircuitPlant, query: { fiberId?: number | null; label?: string; panelId?: number | null; port?: string }): { panel: PatchPanel; port: string } | null {
   if (query.panelId && query.port) {
     const panel = plant.panels.find((item) => item.id === query.panelId);
     if (panel) return { panel, port: query.port };
   }
+  const label = (query.label ?? "").trim().toLowerCase();
+  const labeled = label
+    ? plant.fibers.filter((item) => (item.path_label || "").toLowerCase() === label || item.circuit_id.toLowerCase() === label)
+    : [];
   const fiber = query.fiberId
     ? plant.fibers.find((item) => item.id === query.fiberId)
-    : plant.fibers.find((item) => {
-        const label = (query.label ?? "").trim().toLowerCase();
-        return label !== "" && ((item.path_label || "").toLowerCase() === label || item.circuit_id.toLowerCase() === label);
-      });
+    : aEndFiber(labeled.length ? labeled : plant.fibers, label);
   if (!fiber) return null;
   const panel = plant.panels.find((item) =>
     item.location_id === fiber.origin_location_id && item.rack === fiber.origin_rack && item.panel === fiber.origin_panel,
